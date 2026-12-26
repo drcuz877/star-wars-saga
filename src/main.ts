@@ -1,6 +1,6 @@
 import "./styles.css";
 import { audio } from "./audio";
-import { CHARACTERS, EP5_SQUADS, ROSTER, isCharacterId } from "./data/characters";
+import { CHARACTERS, EP5_SQUADS, EP6_SQUADS, ROSTER, isCharacterId } from "./data/characters";
 import { getEpisode } from "./data/episodes";
 import { isDifficulty } from "./data/difficulty";
 import type { CharacterId, SaveData } from "./data/types";
@@ -11,7 +11,7 @@ import { net } from "./net";
 import { GLHost, MenuScene, hasWebGL } from "./render/gl";
 import { GroundRenderer } from "./render/ground3d";
 import { TrenchRenderer } from "./render/trench3d";
-import { loadSave, markEpisode4Complete, markEpisode5Complete, setDifficulty, writeSave } from "./save";
+import { loadSave, markEpisode4Complete, markEpisode5Complete, markEpisode6Complete, setDifficulty, writeSave } from "./save";
 import {
   renderBrief,
   renderFreePlay,
@@ -44,7 +44,23 @@ let ground: GroundMission | null = null;
 let trench: TrenchRun | null = null;
 let act: 1 | 2 | 3 = 1;
 let campaign = true;
-let episodeId: "ep4" | "ep5" = "ep4";
+let episodeId: "ep4" | "ep5" | "ep6" = "ep4";
+
+function playEpisode(id: string | undefined): "ep4" | "ep5" | "ep6" {
+  if (id === "ep6") return "ep6";
+  if (id === "ep5") return "ep5";
+  return "ep4";
+}
+
+function squadFor(ep: "ep4" | "ep5" | "ep6", actNo: 1 | 2 | 3): CharacterId[] {
+  if (ep === "ep6") return [...EP6_SQUADS[actNo]];
+  if (ep === "ep5") return [...EP5_SQUADS[actNo]];
+  return ["obiwan", "luke", "han", "r2"];
+}
+
+function squadCap(ep: "ep4" | "ep5" | "ep6"): number {
+  return ep === "ep4" ? 4 : ep === "ep5" ? 6 : 7;
+}
 let last = performance.now();
 let hudAcc = 0;
 let mpError = "";
@@ -170,20 +186,22 @@ ui.addEventListener("click", (e) => {
   }
   if (action === "mp") show("mp");
   if (action === "episode") {
-    episodeId = t.dataset.id === "ep5" ? "ep5" : "ep4";
-    squad = episodeId === "ep5" ? [...EP5_SQUADS[1]] : ["obiwan", "luke", "han", "r2"];
+    episodeId = playEpisode(t.dataset.id);
+    squad = squadFor(episodeId, 1);
     show("brief");
   }
   if (action === "freeplay") {
-    if (!save.episode4Complete && save.episode5Complete) episodeId = "ep5";
+    if (!save.episode4Complete && save.episode6Complete) episodeId = "ep6";
+    else if (!save.episode4Complete && save.episode5Complete) episodeId = "ep5";
     show("freeplay");
   }
   if (action === "free-episode") {
-    const next = t.dataset.id === "ep5" ? "ep5" : "ep4";
+    const next = playEpisode(t.dataset.id);
     if (next === "ep4" && !save.episode4Complete) return;
     if (next === "ep5" && !save.episode5Complete) return;
+    if (next === "ep6" && !save.episode6Complete) return;
     episodeId = next;
-    freeHero = episodeId === "ep5" ? "luke" : "luke";
+    freeHero = episodeId === "ep6" ? "lukejedi" : "luke";
     paintUi();
     return;
   }
@@ -191,7 +209,7 @@ ui.addEventListener("click", (e) => {
     const id = t.dataset.id ?? "";
     if (!isCharacterId(id)) return;
     if (squad.includes(id)) squad = squad.filter((s) => s !== id);
-    else if (squad.length < (episodeId === "ep5" ? 6 : 4)) squad = [...squad, id];
+    else if (squad.length < squadCap(episodeId)) squad = [...squad, id];
     paintUi();
   }
   if (action === "start-campaign") {
@@ -211,7 +229,7 @@ ui.addEventListener("click", (e) => {
   }
   if (action === "start-free") {
     campaign = false;
-    squad = [freeHero, ...(episodeId === "ep5" ? EP5_SQUADS[freeAct as 1 | 2 | 3] : ROSTER).filter((id) => id !== freeHero)].slice(0, episodeId === "ep5" ? 6 : 4) as CharacterId[];
+    squad = [freeHero, ...(episodeId === "ep4" ? ROSTER : squadFor(episodeId, freeAct as 1 | 2 | 3)).filter((id) => id !== freeHero)].slice(0, squadCap(episodeId)) as CharacterId[];
     startAct(freeAct as 1 | 2 | 3);
   }
   if (action === "host") void hostRoom();
@@ -234,6 +252,7 @@ ui.addEventListener("click", (e) => {
   if (action === "next-act") startAct((act + 1) as 1 | 2 | 3);
   if (action === "retry") {
     if (episodeId === "ep5" && act === 1 && trench?.mode === "hoth") startSpeeder();
+    else if (episodeId === "ep6" && act === 3 && trench?.mode === "falcon") startFalcon();
     else startAct(act);
   }
 });
@@ -274,13 +293,13 @@ net.on((msg) => {
   if (msg.type === "room" && (screen === "lobby" || screen === "mp")) show("lobby");
   if (msg.type === "start") {
     campaign = true;
-    episodeId = net.room?.episodeId === "ep5" ? "ep5" : "ep4";
+    episodeId = playEpisode(net.room?.episodeId);
     const players = net.room?.players ?? [];
     const ids = players.map((p) => p.characterId).filter(isCharacterId);
-    const base = episodeId === "ep5" ? EP5_SQUADS[1] : ROSTER;
-    squad = (ids.length ? ids : squad).slice(0, episodeId === "ep5" ? 6 : 4) as CharacterId[];
+    const base = episodeId === "ep4" ? ROSTER : squadFor(episodeId, 1);
+    squad = (ids.length ? ids : squad).slice(0, squadCap(episodeId)) as CharacterId[];
     for (const id of base) {
-      if (squad.length >= (episodeId === "ep5" ? 6 : 4)) break;
+      if (squad.length >= squadCap(episodeId)) break;
       if (!squad.includes(id)) squad.push(id);
     }
     startAct(1);
@@ -340,12 +359,22 @@ function startSpeeder(): void {
   show("trench");
 }
 
+function startFalcon(): void {
+  ground = null;
+  trench = null;
+  disposeViews();
+  trench = new TrenchRun(Math.max(0, (net.room?.players.length ?? 1) - 1), save.difficulty, "falcon");
+  trenchView = new TrenchRenderer();
+  trenchView.resize(window.innerWidth, window.innerHeight);
+  show("trench");
+}
+
 function startAct(next: 1 | 2 | 3): void {
   act = next;
   ground = null;
   trench = null;
   disposeViews();
-  if (episodeId === "ep5" && campaign) squad = [...EP5_SQUADS[next]];
+  if ((episodeId === "ep5" || episodeId === "ep6") && campaign) squad = squadFor(episodeId, next);
   const ep = getEpisode(episodeId)!;
   const def = ep.acts[next - 1]!;
   if (episodeId === "ep4" && next === 3) {
@@ -369,9 +398,9 @@ function finishAct(won: boolean): void {
   audio.stopHum();
   if (!won) {
     if (trench) {
-      resultTitle = trench.mode === "hoth" ? "SNOWSPEEDER RUN FAILED" : "TRENCH RUN FAILED";
+      resultTitle = trench.mode === "hoth" ? "SNOWSPEEDER RUN FAILED" : trench.mode === "falcon" ? "REACTOR RUN FAILED" : "TRENCH RUN FAILED";
       resultBody = trench.failReason || trench.message || "The flight run failed.";
-      resultNext = trench.mode === "hoth" ? "RETRY SNOWSPEEDER" : "Retry Trench Run";
+      resultNext = trench.mode === "hoth" ? "RETRY SNOWSPEEDER" : trench.mode === "falcon" ? "RETRY REACTOR RUN" : "Retry Trench Run";
     } else {
       resultTitle = "MISSION FAILED";
       resultBody = "The squad was overwhelmed. Retry the act or return to the saga hub.";
@@ -382,22 +411,30 @@ function finishAct(won: boolean): void {
     return;
   }
   if (act < 3 && campaign) {
-    resultTitle = episodeId === "ep5" ? (act === 1 ? "HOTH EVACUATED" : "CLOUD CITY SECURED") : act === 1 ? "HANGAR SECURED" : "PRINCESS RESCUED";
+    resultTitle = episodeId === "ep6" ? (act === 1 ? "SAIL BARGE DESTROYED" : "SHIELD GENERATOR DOWN") : episodeId === "ep5" ? (act === 1 ? "HOTH EVACUATED" : "CLOUD CITY SECURED") : act === 1 ? "HANGAR SECURED" : "PRINCESS RESCUED";
     resultBody =
-      episodeId === "ep5"
+      episodeId === "ep6"
         ? act === 1
-          ? "The AT-AT is down. Press on to Cloud City."
-          : "Boba Fett is beaten. Enter the carbon-freezing chamber."
-        : act === 1
-          ? "Tractor beam down. Press on to Detention Block AA-23."
-          : "Leia is free. Launch the trench run.";
+          ? "Jabba's sail barge is gone. The battle for Endor begins."
+          : "The deflector shield is down. Face the Emperor."
+        : episodeId === "ep5"
+          ? act === 1
+            ? "The AT-AT is down. Press on to Cloud City."
+            : "Boba Fett is beaten. Enter the carbon-freezing chamber."
+          : act === 1
+            ? "Tractor beam down. Press on to Detention Block AA-23."
+            : "Leia is free. Launch the trench run.";
     resultNext = "NEXT ACT";
     resultAction = "next-act";
     show("result");
     return;
   }
   if (campaign) {
-    if (episodeId === "ep5") {
+    if (episodeId === "ep6") {
+      save = markEpisode6Complete(save);
+      resultTitle = "RETURN OF THE JEDI";
+      resultBody = "The Death Star II is destroyed. Episode VI Free Play is now unlocked.";
+    } else if (episodeId === "ep5") {
       save = markEpisode5Complete(save);
       resultTitle = "THE EMPIRE STRIKES BACK";
       resultBody = "The Falcon escapes Bespin. Episode V Free Play is now unlocked.";
@@ -454,6 +491,7 @@ function loop(now: number): void {
       ground.localHero = net.localSlot();
       ground.followCam(dt);
       if (ground.speederLaunch) startSpeeder();
+      else if (ground.falconLaunch) startFalcon();
     } else {
       const guests = net.takeGuestInputs();
       const players = net.room?.players ?? [];
@@ -480,6 +518,7 @@ function loop(now: number): void {
       input.bindTouchUi(ui);
     }
     if (ground.speederLaunch) startSpeeder();
+    else if (ground.falconLaunch) startFalcon();
     else if (ground.won) finishAct(true);
     else if (ground.lost) finishAct(false);
   } else if (screen === "trench" && trench && trenchView) {
@@ -516,9 +555,10 @@ function loop(now: number): void {
 const bootParams = new URLSearchParams(location.search);
 const bootAct = Number(bootParams.get("act") ?? "");
 if (bootParams.get("ep") === "5") episodeId = "ep5";
+if (bootParams.get("ep") === "6") episodeId = "ep6";
 if (webglOk && (bootAct === 1 || bootAct === 2 || bootAct === 3)) {
   campaign = false;
-  if (episodeId === "ep5") squad = [...EP5_SQUADS[bootAct as 1 | 2 | 3]];
+  if (episodeId === "ep5" || episodeId === "ep6") squad = squadFor(episodeId, bootAct as 1 | 2 | 3);
   startAct(bootAct);
 } else if (webglOk) {
   paintUi();
@@ -541,5 +581,9 @@ if (bootParams.get("debug") === "1") {
     getEpisode: () => episodeId,
     startAct,
     startSpeeder,
+    startFalcon,
+    enterStage: (stage: number) => ground?.debugEnterStage(stage) ?? [],
+    slash: () => ground?.debugSlash() ?? null,
+    armCoreShot: () => trench?.debugArmCoreShot(),
   };
 }

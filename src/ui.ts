@@ -1,4 +1,4 @@
-import { CHARACTERS, ROSTER } from "./data/characters";
+import { CHARACTERS, ROSTER, heroLabel } from "./data/characters";
 import { DIFFICULTIES, DIFFICULTY_TUNING } from "./data/difficulty";
 import { EPISODES } from "./data/episodes";
 import type { CharacterId, Difficulty, SaveData } from "./data/types";
@@ -51,7 +51,7 @@ export function renderTitle(muted: boolean): string {
         <h1>STAR WARS<br/>SAGA</h1>
         <p>EPISODES I – IX</p>
       </div>
-      <p class="help">Play Episode IV or Episode V. Solo works offline. Host a 3-player room for co-op.</p>
+      <p class="help">Play Episodes IV, V, and VI. Solo works offline. Host a 3-player room for co-op.</p>
       <div class="menu-row">
         <button class="primary" data-action="hub">SAGA SELECT</button>
         <button data-action="mp">MULTIPLAYER CO-OP</button>
@@ -90,13 +90,13 @@ export function renderBrief(squad: CharacterId[], difficulty: Difficulty, episod
   const picks = roster.map((id) => {
     const on = squad.includes(id);
     return `<button class="pick ${on ? "on" : ""}" data-action="toggle-squad" data-id="${id}">
-      ${portraitFace(id)}<div>${CHARACTERS[id].name.split(" ")[0]}</div>
+      ${portraitFace(id)}<div>${heroLabel(id)}</div>
     </button>`;
   }).join("");
   return `
     <section class="screen">
       <div class="brand"><p>EPISODE ${ep.roman}</p><h1>${ep.title.toUpperCase()}</h1></div>
-      <p class="help">${ep.id === "ep5" ? "Episode V uses each act's squad. Two heroes fight at once. Swap anytime with portraits, 1–7, or Tab. Acts: Hoth, Cloud City, Carbon Chamber." : "Pick a squad of four. Move with WASD / Arrows / Numpad. Two heroes fight at once. Swap anytime with portraits, 1–7, or Tab. Acts: Hangar Bay 327, Detention Block AA-23, Trench Run."}</p>
+      <p class="help">${ep.id === "ep6" ? "Episode VI uses each act's squad. Two heroes fight at once. Swap anytime with portraits, 1–7, or Tab. Acts: Tatooine, Endor, Death Star II." : ep.id === "ep5" ? "Episode V uses each act's squad. Two heroes fight at once. Swap anytime with portraits, 1–7, or Tab. Acts: Hoth, Cloud City, Carbon Chamber." : "Pick a squad of four. Move with WASD / Arrows / Numpad. Two heroes fight at once. Swap anytime with portraits, 1–7, or Tab. Acts: Hangar Bay 327, Detention Block AA-23, Trench Run."}</p>
       ${renderDifficultyPicker(difficulty)}
       <div class="squad-pick">${picks}</div>
       <div class="menu-row">
@@ -109,7 +109,7 @@ export function renderBrief(squad: CharacterId[], difficulty: Difficulty, episod
 export function renderFreePlay(save: SaveData, act: number, hero: CharacterId, episodeId = "ep4"): string {
   const roster = ROSTER.filter((id) => CHARACTERS[id].episodeIds.includes(episodeId));
   const picks = roster.map((id) => `<button class="pick ${hero === id ? "on" : ""}" data-action="free-hero" data-id="${id}">
-      ${portraitFace(id)}<div>${CHARACTERS[id].name.split(" ")[0]}</div>
+      ${portraitFace(id)}<div>${heroLabel(id)}</div>
     </button>`).join("");
   return `
     <section class="screen">
@@ -119,11 +119,12 @@ export function renderFreePlay(save: SaveData, act: number, hero: CharacterId, e
       <div class="menu-row">
         <button data-action="free-episode" data-id="ep4" ${save.episode4Complete ? "" : "disabled"}>EPISODE IV</button>
         <button data-action="free-episode" data-id="ep5" ${save.episode5Complete ? "" : "disabled"}>EPISODE V</button>
+        <button data-action="free-episode" data-id="ep6" ${save.episode6Complete ? "" : "disabled"}>EPISODE VI</button>
       </div>
       <div class="menu-row">
-        <button data-action="free-act" data-act="1">${episodeId === "ep5" ? "ACT 1 HOTH" : "ACT 1 HANGAR"}</button>
-        <button data-action="free-act" data-act="2">${episodeId === "ep5" ? "ACT 2 CLOUD CITY" : "ACT 2 DETENTION"}</button>
-        <button data-action="free-act" data-act="3">${episodeId === "ep5" ? "ACT 3 DUEL" : "ACT 3 TRENCH"}</button>
+        <button data-action="free-act" data-act="1">${episodeId === "ep6" ? "ACT 1 TATOOINE" : episodeId === "ep5" ? "ACT 1 HOTH" : "ACT 1 HANGAR"}</button>
+        <button data-action="free-act" data-act="2">${episodeId === "ep6" ? "ACT 2 ENDOR" : episodeId === "ep5" ? "ACT 2 CLOUD CITY" : "ACT 2 DETENTION"}</button>
+        <button data-action="free-act" data-act="3">${episodeId === "ep6" ? "ACT 3 THRONE" : episodeId === "ep5" ? "ACT 3 DUEL" : "ACT 3 TRENCH"}</button>
       </div>
       <div class="squad-pick">${picks}</div>
       <div class="menu-row">
@@ -138,7 +139,7 @@ export function renderMp(error: string): string {
     <section class="screen">
       <div class="brand"><p>CO-OP</p><h1>3-PLAYER ROOM</h1></div>
       <p class="help">Host a room and share the code. Up to two friends can join, pick a hero, and play together.</p>
-      <p class="build-badge">v3.2</p>
+      <p class="build-badge">v3.3</p>
       <div class="menu-row">
         <button class="primary" data-action="host">HOST ROOM</button>
       </div>
@@ -159,7 +160,7 @@ export function renderLobby(room: RoomSnapshot | null, you: string, isHost: bool
     })
     .join("");
   const picks = ROSTER.filter((id) => CHARACTERS[id].episodeIds.includes(room?.episodeId || episodeId))
-    .map((id) => `<button class="pick" data-action="mp-hero" data-id="${id}">${portraitFace(id)}<div>${id === "lukebespin" ? "Luke (Bespin)" : CHARACTERS[id].name.split(" ")[0]}</div></button>`)
+    .map((id) => `<button class="pick" data-action="mp-hero" data-id="${id}">${portraitFace(id)}<div>${heroLabel(id)}</div></button>`)
     .join("");
   const code = room?.code && /^[A-Z0-9]{4}$/.test(room.code) ? room.code : "----";
   return `
@@ -301,7 +302,7 @@ export function renderTrenchHud(hud: TrenchHud, muted: boolean): string {
       <button class="view-btn" data-action="reset-view">View</button>
       <button class="menu-btn" data-action="game-menu">MENU</button>
       <div class="enemy-hp-layer" data-hp-layer></div>
-      <div class="tl">MISSION: ${hud.mode === "hoth" ? "SNOWSPEEDER" : "TRENCH RUN"}<br/>${escapeHtml(hud.sectorLabel)}</div>
+      <div class="tl">MISSION: ${hud.mode === "hoth" ? "SNOWSPEEDER" : hud.mode === "falcon" ? "REACTOR RUN" : "TRENCH RUN"}<br/>${escapeHtml(hud.sectorLabel)}</div>
       <div class="diff-badge trench-diff">${escapeHtml(hud.difficulty)}</div>
       <div class="objective-banner">${escapeHtml(hud.objectiveLine)}</div>
       <div class="distance-meter">${escapeHtml(hud.distanceMeter)}</div>
@@ -310,13 +311,13 @@ export function renderTrenchHud(hud: TrenchHud, muted: boolean): string {
       <div class="ml">SHIELD ${Math.round(hud.shield)}%<div class="shields">${shields}</div></div>
       <div class="radar" data-radar></div>
       <div class="reticle ${hud.locked ? "lock" : ""}"><span class="reticle-label">${escapeHtml(hud.reticleLabel)}</span></div>
-      <div class="mr ${hud.torpedoReady ? "torp-ready" : ""}">${hud.mode === "hoth" ? escapeHtml(hud.distanceMeter) : `PROTON TORPEDO<br/>${String(hud.torpedoes).padStart(2, "0")}/06`}<div class="torp-icon"></div></div>
+      <div class="mr ${hud.torpedoReady ? "torp-ready" : ""}">${hud.mode === "hoth" ? escapeHtml(hud.distanceMeter) : `${hud.mode === "falcon" ? "CONCUSSION MISSILE" : "PROTON TORPEDO"}<br/>${String(hud.torpedoes).padStart(2, "0")}/06`}<div class="torp-icon"></div></div>
       <div class="bc">SPEED<div class="speedbar">${speed}</div></div>
       <div class="br">${hud.mode === "hoth" ? "TOW CABLE" : "TARGETING COMPUTER"} ${hud.locked ? "LOCKED" : "STANDBY"}<br/>${escapeHtml(hud.distanceMeter)}</div>
       <div class="stick" data-stick><div class="knob" data-knob></div></div>
       <div class="touch-actions">
         <button class="touch-btn" data-fire>FIRE</button>
-        <button class="touch-btn ${hud.torpedoReady ? "torp-ready" : ""}" data-torpedo>${hud.mode === "hoth" ? "FIRE TOW CABLE" : "TORPEDO"}</button>
+        <button class="touch-btn ${hud.torpedoReady ? "torp-ready" : ""}" data-torpedo>${hud.mode === "hoth" ? "FIRE TOW CABLE" : hud.mode === "falcon" ? "MISSILE" : "TORPEDO"}</button>
       </div>
       ${hud.message ? `<div class="overlay-msg">${escapeHtml(hud.message)}</div>` : ""}
     </div>`;
@@ -363,7 +364,7 @@ export function patchTrenchHud(root: HTMLElement, hud: TrenchHud, muted: boolean
   const line = host.querySelector(".objective-banner");
   if (line) line.textContent = hud.objectiveLine;
   const sector = host.querySelector(".tl");
-  if (sector) sector.innerHTML = `MISSION: ${hud.mode === "hoth" ? "SNOWSPEEDER" : "TRENCH RUN"}<br/>${escapeHtml(hud.sectorLabel)}`;
+  if (sector) sector.innerHTML = `MISSION: ${hud.mode === "hoth" ? "SNOWSPEEDER" : hud.mode === "falcon" ? "REACTOR RUN" : "TRENCH RUN"}<br/>${escapeHtml(hud.sectorLabel)}`;
   const badge = host.querySelector(".diff-badge");
   if (badge) badge.textContent = hud.difficulty;
   const score = host.querySelector(".tr");
@@ -378,7 +379,7 @@ export function patchTrenchHud(root: HTMLElement, hud: TrenchHud, muted: boolean
     shield.innerHTML = `SHIELD ${Math.round(hud.shield)}%<div class="shields">${pips}</div>`;
   }
   const torp = host.querySelector(".mr");
-  if (torp) torp.innerHTML = `${hud.mode === "hoth" ? hud.distanceMeter : `PROTON TORPEDO<br/>${String(hud.torpedoes).padStart(2, "0")}/06`}<div class="torp-icon"></div>`;
+  if (torp) torp.innerHTML = `${hud.mode === "hoth" ? hud.distanceMeter : `${hud.mode === "falcon" ? "CONCUSSION MISSILE" : "PROTON TORPEDO"}<br/>${String(hud.torpedoes).padStart(2, "0")}/06`}<div class="torp-icon"></div>`;
   const speed = host.querySelector(".bc");
   if (speed) {
     const pips = Array.from({ length: 8 }, (_, i) => `<b class="${hud.speed > i * 8 ? "on" : ""}"></b>`).join("");
@@ -394,6 +395,7 @@ export function patchTrenchHud(root: HTMLElement, hud: TrenchHud, muted: boolean
   const cableBtn = host.querySelector("[data-torpedo]");
   cableBtn?.classList.toggle("torp-ready", hud.torpedoReady);
   if (cableBtn && hud.mode === "hoth") cableBtn.textContent = "FIRE TOW CABLE";
+  else if (cableBtn && hud.mode === "falcon") cableBtn.textContent = "MISSILE";
   const compass = host.querySelector<HTMLElement>(".compass i");
   if (compass) compass.style.left = `${50 + hud.heading}%`;
   host.querySelector(".reticle")?.classList.toggle("lock", hud.locked);

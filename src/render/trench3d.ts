@@ -1,6 +1,6 @@
 import * as THREE from "three";
 import type { TrenchRun } from "../game/trench";
-import { applyXWingHull, createTie, createTurret, createXWing, disposeObject } from "./models";
+import { applyXWingHull, createFalcon, createTie, createTurret, createXWing, disposeObject } from "./models";
 import { makeStarTexture } from "./textures";
 import { loadArtTexture } from "./art";
 
@@ -450,6 +450,10 @@ export class TrenchRenderer {
     if (game.mode === "hoth") {
       this.root.remove(this.player);
       this.player = createSnowspeeder();
+    } else if (game.mode === "falcon") {
+      this.root.remove(this.player);
+      this.player = createFalcon();
+      this.player.scale.setScalar(0.72);
     }
     this.root.add(this.player);
 

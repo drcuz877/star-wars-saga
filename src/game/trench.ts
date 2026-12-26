@@ -5,7 +5,7 @@ import type { InputState } from "../input";
 import { clamp, dist, rand } from "./math";
 
 export interface TrenchHud {
-  mode: "trench" | "hoth";
+  mode: "trench" | "hoth" | "falcon";
   score: number;
   time: number;
   shield: number;
@@ -82,7 +82,7 @@ export class TrenchRun {
   wingmen: { x: number; y: number }[] = [];
   difficulty: Difficulty;
   tune: DifficultyTune;
-  mode: "trench" | "hoth" = "trench";
+  mode: "trench" | "hoth" | "falcon" = "trench";
   atatHp = 0;
   atatMax = 0;
   hothPhase: 1 | 2 | 3 = 1;
@@ -95,7 +95,7 @@ export class TrenchRun {
   phaseT = 0;
   speederZ = 2.2;
 
-  constructor(wingmanCount = 0, difficulty: Difficulty = "knight", mode: "trench" | "hoth" = "trench") {
+  constructor(wingmanCount = 0, difficulty: Difficulty = "knight", mode: "trench" | "hoth" | "falcon" = "trench") {
     this.difficulty = difficulty;
     this.tune = tuneFor(difficulty);
     this.mode = mode;
@@ -153,13 +153,37 @@ export class TrenchRun {
     audio.tie();
   }
 
+  debugArmCoreShot(): void {
+    this.distance = 1800;
+    this.x = 0;
+    this.y = 0;
+    this.vx = 0;
+    this.vy = 0;
+    this.locked = true;
+    this.launchTorpedo();
+    const idle = {
+      moveX: 0,
+      moveY: 0,
+      aimX: 0,
+      aimY: 0,
+      firing: false,
+      torpedo: false,
+      swap: null,
+      ability: null,
+      usingTouch: false,
+      mute: false,
+      tabSwap: false,
+    };
+    for (let i = 0; i < 24 && !this.won && !this.lost; i++) this.update(0.05, idle);
+  }
+
   private launchTorpedo(): void {
     if (this.torpedoes <= 0) {
       this.message = this.mode === "hoth" ? "NO TOW CABLE LEFT" : "NO TORPEDOES LEFT";
       return;
     }
     if (!this.locked) {
-      this.message = this.mode === "hoth" ? "TOW CABLE NOT LOCKED" : "TARGETING COMPUTER NOT LOCKED";
+      this.message = this.mode === "hoth" ? "TOW CABLE NOT LOCKED" : this.mode === "falcon" ? "REACTOR CORE NOT LOCKED" : "TARGETING COMPUTER NOT LOCKED";
       return;
     }
     this.torpedoes -= 1;
@@ -252,7 +276,7 @@ export class TrenchRun {
         if (b.torpedo && this.locked && b.z > 18 && this.distance < 3600) {
           this.won = true;
           this.score += 5000;
-          this.message = "THERMAL EXHAUST PORT DESTROYED";
+          this.message = this.mode === "falcon" ? "REACTOR CORE DESTROYED — FALCON ESCAPES THE TUNNEL" : "THERMAL EXHAUST PORT DESTROYED";
           audio.explosion();
         }
       } else if (b.z < 5 && b.z > 1 && dist(b.x, b.y, this.x, this.y) < 0.7) {
@@ -288,13 +312,13 @@ export class TrenchRun {
     if (this.shield < 100) this.shield = Math.min(100, this.shield + this.tune.trenchRegen * dt);
     if (this.shield <= 0) {
       this.lost = true;
-      this.message = "X-WING DESTROYED";
-      this.failReason = "Shields depleted. Trench fire destroyed the X-Wing before the exhaust port.";
+      this.message = this.mode === "falcon" ? "FALCON DESTROYED" : "X-WING DESTROYED";
+      this.failReason = this.mode === "falcon" ? "Shields depleted. The Falcon was destroyed before the reactor core." : "Shields depleted. Trench fire destroyed the X-Wing before the exhaust port.";
     }
     if (this.distance <= 0 && !this.won) {
       this.lost = true;
-      this.message = "MISSED THE EXHAUST PORT";
-      this.failReason = "The exhaust port was missed. Align the reticle and fire a proton torpedo during the lock window.";
+      this.message = this.mode === "falcon" ? "MISSED THE REACTOR CORE" : "MISSED THE EXHAUST PORT";
+      this.failReason = this.mode === "falcon" ? "The reactor core was missed. Align the reticle and fire concussion missiles during the lock window." : "The exhaust port was missed. Align the reticle and fire a proton torpedo during the lock window.";
     }
   }
 
@@ -445,13 +469,15 @@ export class TrenchRun {
       difficulty: this.tune.short,
       failReason: this.failReason,
       torpedoReady: this.mode === "hoth" ? this.hothPhase === 2 && this.locked && this.wraps < 6 : this.locked && this.torpedoes > 0,
-      reticleLabel: this.mode === "hoth" ? (this.locked ? "WRAP LOCK" : this.hothPhase === 2 ? "ALIGN LEGS" : "LEGS") : this.locked ? "LOCKED" : this.distance < 2200 ? "ALIGN RETICLE" : "TRENCH",
+      reticleLabel: this.mode === "hoth" ? (this.locked ? "WRAP LOCK" : this.hothPhase === 2 ? "ALIGN LEGS" : "LEGS") : this.locked ? "LOCKED" : this.distance < 2200 ? "ALIGN RETICLE" : this.mode === "falcon" ? "CORE" : "TRENCH",
       distanceMeter:
         this.mode === "hoth"
           ? this.hothPhase === 1
             ? `AT-AT ${Math.round(this.distance)}m`
             : `CABLES WRAPPED: ${this.wraps} / 6 · ${6 - this.wraps} LEFT`
-          : `EXHAUST PORT ${Math.round(this.distance)}m`,
+          : this.mode === "falcon"
+            ? `REACTOR CORE ${Math.round(this.distance)}m`
+            : `EXHAUST PORT ${Math.round(this.distance)}m`,
       sectorLabel:
         this.mode === "hoth"
           ? this.hothPhase === 3
@@ -459,9 +485,13 @@ export class TrenchRun {
             : this.hothPhase === 2
               ? `CABLES WRAPPED: ${this.wraps} / 6 · ${6 - this.wraps} LEFT`
               : "PHASE 1 — AT-AT LEGS"
-          : this.sector() === 3
-            ? "SECTOR 3/3 — VADER"
-            : `SECTOR ${this.sector()}/3`,
+          : this.mode === "falcon"
+            ? this.sector() === 3
+              ? "TUNNEL 3/3 — REACTOR CORE"
+              : `TUNNEL ${this.sector()}/3`
+            : this.sector() === 3
+              ? "SECTOR 3/3 — VADER"
+              : `SECTOR ${this.sector()}/3`,
       objectiveLine:
         this.mode === "hoth"
           ? this.hothPhase === 3
@@ -472,10 +502,16 @@ export class TrenchRun {
                 : `CABLES WRAPPED: ${this.wraps} / 6 · ${6 - this.wraps} LEFT — LINE UP THE LEG RING`
               : "SHOOT THE GLOWING AT-AT LEGS TO EXPOSE TOW POINT"
           : this.locked
-            ? "TARGET LOCKED! TAP TORPEDO OR FIRE!"
+            ? this.mode === "falcon"
+              ? "CORE LOCKED! TAP MISSILE OR FIRE!"
+              : "TARGET LOCKED! TAP TORPEDO OR FIRE!"
             : this.distance < 3200
-            ? "EXHAUST PORT AHEAD — ALIGN RETICLE"
-            : this.sector() === 3
+            ? this.mode === "falcon"
+              ? "REACTOR CORE AHEAD — ALIGN RETICLE"
+              : "EXHAUST PORT AHEAD — ALIGN RETICLE"
+            : this.mode === "falcon"
+              ? "BLAST TIE INTERCEPTORS AND POWER CONDUITS"
+              : this.sector() === 3
               ? "SECTOR 3/3 — VADER'S WINGMEN, THEN LOCK ON"
               : this.sector() === 2
                 ? "SECTOR 2/3 — TURRET GAUNTLET"

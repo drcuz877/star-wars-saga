@@ -29,7 +29,7 @@ export interface GroundHud {
 export interface Actor {
   id: string;
   team: "rebel" | "empire";
-  kind: "hero" | "trooper" | "officer" | "heavy" | "vader" | "boba" | "snow" | "probe" | "leia";
+  kind: "hero" | "trooper" | "officer" | "heavy" | "vader" | "boba" | "snow" | "probe" | "gamorrean" | "scout" | "palpatine" | "atst" | "leia";
   onField: boolean;
   charId?: CharacterId;
   x: number;
@@ -89,8 +89,9 @@ const TILE = 28;
 
 export class GroundMission {
   act: 1 | 2 | 3;
-  episode: "ep4" | "ep5" = "ep4";
+  episode: "ep4" | "ep5" | "ep6" = "ep4";
   speederLaunch = false;
+  falconLaunch = false;
   map: Tile[][] = [];
   w = 0;
   h = 0;
@@ -135,11 +136,11 @@ export class GroundMission {
   pickups: { x: number; y: number; taken: boolean }[] = [];
   private followMem = new Map<string, { x: number; y: number; t: number; behindT: number }>();
 
-  constructor(act: 1 | 2 | 3, squad: CharacterId[], banner: string, objective: string, difficulty: Difficulty = "knight", coop = false, episode: "ep4" | "ep5" = "ep4", humans = 1) {
+  constructor(act: 1 | 2 | 3, squad: CharacterId[], banner: string, objective: string, difficulty: Difficulty = "knight", coop = false, episode: "ep4" | "ep5" | "ep6" = "ep4", humans = 1) {
     this.act = act;
     this.episode = episode;
     this.squad = squad.slice(0, 7);
-    while (this.squad.length < 2) this.squad.push(episode === "ep5" ? "lando" : "luke");
+    while (this.squad.length < 2) this.squad.push(episode === "ep6" ? "lukejedi" : episode === "ep5" ? "lando" : "luke");
     this.banner = banner;
     this.objective = objective;
     this.difficulty = difficulty;
@@ -165,9 +166,10 @@ export class GroundMission {
         this.map[19]![x] = 2;
       }
       for (let y = 6; y < 10; y++) this.map[y]![5] = 2;
-      this.addTerminal(12, 3, this.episode === "ep5" ? "SHIELD RELAY" : "BLAST DOOR");
-      this.addTerminal(24, 4, this.episode === "ep5" ? "RELAY A" : "POWER A");
-      this.addTerminal(30, 18, this.episode === "ep5" ? "RELAY B" : "POWER B");
+      this.addTerminal(12, 3, this.episode === "ep6" ? "PALACE GATE" : this.episode === "ep5" ? "SHIELD RELAY" : "BLAST DOOR");
+      this.addTerminal(24, 4, this.episode === "ep6" ? "CLAMP A" : this.episode === "ep5" ? "RELAY A" : "POWER A");
+      this.addTerminal(30, 18, this.episode === "ep6" ? "CLAMP B" : this.episode === "ep5" ? "RELAY B" : "POWER B");
+      if (this.episode === "ep6") this.addTerminal(46, 8, "DECK CANNON");
       for (let y = 12; y < 17; y++) {
         for (let x = 8; x < 13; x++) {
           if (this.map[y]![x] === 0) this.map[y]![x] = 5;
@@ -188,10 +190,10 @@ export class GroundMission {
       );
       this.placeDoor(19, 7, 10);
       this.placeDoor(41, 7, 10);
-      this.addTerminal(12, 4, this.episode === "ep5" ? (this.act === 3 ? "CLAMP CONTROL" : "LIFT TERMINAL") : "ELEVATOR LOCK");
-      this.addTerminal(26, 13, this.episode === "ep5" ? (this.act === 3 ? "GANTRY LOCK" : "BULKHEAD A") : "CELL LOCK A");
-      this.addTerminal(34, 4, this.episode === "ep5" ? (this.act === 3 ? "REACTOR LOCK" : "BULKHEAD B") : "CELL LOCK B");
-      this.addTerminal(50, 13, this.episode === "ep5" ? "ESCAPE LOCK" : "ESCAPE LOCK");
+      this.addTerminal(12, 4, this.episode === "ep6" ? (this.act === 3 ? "THRONE LOCK" : "SENSOR RELAY") : this.episode === "ep5" ? (this.act === 3 ? "CLAMP CONTROL" : "LIFT TERMINAL") : "ELEVATOR LOCK");
+      this.addTerminal(26, 13, this.episode === "ep6" ? (this.act === 3 ? "DAIS LOCK" : "RELAY A") : this.episode === "ep5" ? (this.act === 3 ? "GANTRY LOCK" : "BULKHEAD A") : "CELL LOCK A");
+      this.addTerminal(34, 4, this.episode === "ep6" ? (this.act === 3 ? "VIEWPORT LOCK" : "RELAY B") : this.episode === "ep5" ? (this.act === 3 ? "REACTOR LOCK" : "BULKHEAD B") : "CELL LOCK B");
+      this.addTerminal(50, 13, this.episode === "ep6" ? "SHIELD CORE" : "ESCAPE LOCK");
       this.map[8]![36] = 6;
       for (let y = 7; y < 11; y++) this.map[y]![this.w - 2] = 4;
       this.pickups.push({ x: 22, y: 8, taken: false }, { x: 44, y: 8, taken: false });
@@ -299,6 +301,7 @@ export class GroundMission {
   private beginStage(stage: number): void {
     this.stage = stage;
     this.stageWave = 0;
+    this.vaderSpawned = false;
     this.spawnStageWave();
   }
 
@@ -308,6 +311,10 @@ export class GroundMission {
     this.wave += 1;
     if (this.episode === "ep5") {
       this.spawnEpisode5Wave(pad);
+      return;
+    }
+    if (this.episode === "ep6") {
+      this.spawnEpisode6Wave(pad);
       return;
     }
     if (this.stage === 1) {
@@ -358,13 +365,65 @@ export class GroundMission {
     }
   }
 
+  private spawnEpisode6Wave(pad: number): void {
+    if (this.act === 1) {
+      if (this.stage < 3) {
+        for (let i = 0; i < 4 + pad; i++) this.spawnEnemy("gamorrean");
+        for (let i = 0; i < 2 + (this.stage === 2 ? 1 : 0); i++) this.spawnEnemy("trooper");
+        return;
+      }
+      if (!this.vaderSpawned) {
+        for (let i = 0; i < 3 + pad; i++) this.spawnEnemy("gamorrean");
+        this.spawnEnemy("boba");
+        this.vaderSpawned = true;
+        this.message = "BOBA FETT DROPS ONTO THE SAIL BARGE";
+        audio.alarm();
+      }
+      return;
+    }
+    if (this.act === 2) {
+      if (this.stage < 3) {
+        for (let i = 0; i < 4 + pad; i++) this.spawnEnemy("scout");
+        if (this.stage === 2) for (let i = 0; i < 2; i++) this.spawnEnemy("trooper");
+        return;
+      }
+      if (!this.vaderSpawned) {
+        for (let i = 0; i < 3 + pad; i++) this.spawnEnemy("scout");
+        this.spawnEnemy("atst");
+        this.vaderSpawned = true;
+        this.message = "AT-ST SCOUT WALKER INBOUND";
+        audio.alarm();
+      }
+      return;
+    }
+    if (this.stage === 1) {
+      if (!this.vaderSpawned) {
+        this.spawnWave(3 + pad, 1, 0);
+        this.spawnEnemy("vader");
+        this.vaderSpawned = true;
+        this.message = "DARTH VADER — THRONE ROOM DUEL";
+        audio.alarm();
+      }
+      return;
+    }
+    if (this.stage === 2) {
+      this.spawnWave(3 + pad, 1, 0);
+      if (!this.vaderSpawned) {
+        this.spawnEnemy("palpatine");
+        this.vaderSpawned = true;
+        this.message = "EMPEROR PALPATINE";
+        audio.alarm();
+      }
+    }
+  }
+
   private spawnWave(troopers: number, officers: number, heavies: number): void {
     for (let i = 0; i < troopers; i++) this.spawnEnemy("trooper");
     for (let i = 0; i < officers; i++) this.spawnEnemy("officer");
     for (let i = 0; i < heavies; i++) this.spawnEnemy("heavy");
   }
 
-  private spawnEnemy(kind: "trooper" | "officer" | "heavy" | "vader" | "boba" | "snow" | "probe"): void {
+  private spawnEnemy(kind: "trooper" | "officer" | "heavy" | "vader" | "boba" | "snow" | "probe" | "gamorrean" | "scout" | "palpatine" | "atst"): void {
     const zone = this.stageBounds();
     let x = rand(zone.x0, zone.x1);
     let y = rand(zone.y0, zone.y1);
@@ -372,11 +431,11 @@ export class GroundMission {
       x = rand(zone.x0, zone.x1);
       y = rand(zone.y0, zone.y1);
     }
-    const boss = kind === "vader" || kind === "boba";
+    const boss = kind === "vader" || kind === "boba" || kind === "palpatine" || kind === "atst";
     const phase2 = this.episode === "ep5" && this.act === 3 && this.stage === 3 && kind === "vader";
-    const baseHp = kind === "vader" ? (phase2 ? 520 : 640) : kind === "boba" ? 480 : kind === "heavy" ? 90 : kind === "officer" ? 55 : kind === "probe" ? 36 : kind === "snow" ? 46 : 42;
+    const baseHp = kind === "vader" ? (phase2 ? 520 : 640) : kind === "boba" ? 480 : kind === "palpatine" ? 560 : kind === "atst" ? 720 : kind === "heavy" || kind === "gamorrean" ? 90 : kind === "officer" ? 55 : kind === "probe" ? 36 : kind === "snow" || kind === "scout" ? 46 : 42;
     const hp = Math.round(baseHp * this.tune.enemyHp * (this.humans >= 3 ? 1.15 : 1));
-    const baseSpeed = boss ? (kind === "boba" ? 4.1 : phase2 ? 4.2 : 3.4) * this.tune.vaderSpeed : kind === "heavy" ? 2.3 : kind === "officer" ? 2.6 : kind === "probe" ? 3.6 : 3.1;
+    const baseSpeed = boss ? (kind === "boba" ? 4.1 : kind === "atst" ? 1.8 : phase2 ? 4.2 : 3.2) * this.tune.vaderSpeed : kind === "heavy" || kind === "gamorrean" ? 2.4 : kind === "officer" ? 2.6 : kind === "probe" || kind === "scout" ? 3.6 : 3.1;
     this.actors.push({
       id: `${kind}-${Math.random().toString(36).slice(2, 7)}`,
       team: "empire",
@@ -386,7 +445,7 @@ export class GroundMission {
       hp,
       maxHp: hp,
       onField: true,
-      r: boss ? 0.5 : kind === "heavy" ? 0.46 : 0.4,
+      r: kind === "atst" ? 0.72 : boss ? 0.5 : kind === "heavy" || kind === "gamorrean" ? 0.46 : 0.4,
       speed: baseSpeed,
       facing: Math.PI,
       cd: [0, 0, 0, 0],
@@ -418,6 +477,19 @@ export class GroundMission {
 
   hero(): Actor {
     return this.actors.find((a) => a.id === `p${this.active}`) ?? this.actors[0]!;
+  }
+
+  debugEnterStage(stage: number): string[] {
+    this.actors = this.actors.filter((a) => a.team !== "empire");
+    this.beginStage(stage);
+    return this.actors.filter((a) => a.team === "empire" && !a.down).map((a) => a.kind);
+  }
+
+  debugSlash(): { charId: CharacterId | undefined; color: string | null } {
+    const hero = this.hero();
+    this.basicAttack(hero, null, 1280, 800);
+    const slash = [...this.fx].reverse().find((f) => f.kind === "slash");
+    return { charId: hero.charId, color: slash?.color ?? null };
   }
 
   setActive(i: number): void {
@@ -656,7 +728,7 @@ export class GroundMission {
 
   private weaponRole(a: Actor): "melee" | "ranged" | "droid" {
     const weapon = a.charId ? CHARACTERS[a.charId].weapon : "blaster";
-    if (weapon === "saber") return "melee";
+    if (weapon === "saber" || weapon === "spear") return "melee";
     if (weapon === "droid") return "droid";
     return "ranged";
   }
@@ -783,7 +855,8 @@ export class GroundMission {
       mem.t = this.time;
     }
     this.followMem.set(a.id, mem);
-    if (!far && !stuck && mem.behindT < 0.9) return;
+    const outsideStage = this.inStageBounds(leader.x, leader.y) && !this.inStageBounds(a.x, a.y);
+    if (!far && !stuck && mem.behindT < (outsideStage ? 0.35 : 0.9)) return;
     const spot = this.safeFollowSpot(leader);
     if (spot) this.blinkPartner(a, spot);
   }
@@ -958,6 +1031,45 @@ export class GroundMission {
       }
       return;
     }
+    if (a.kind === "gamorrean") {
+      if (d > 1.15) {
+        const n = norm(target.x - a.x, target.y - a.y);
+        this.tryMove(a, n.x * a.speed * dt, n.y * a.speed * dt);
+      } else if (a.attackCd <= 0) {
+        this.hurt(target, 8, a);
+        a.attackCd = 1.05 * this.tune.fireRate;
+        audio.clash();
+      }
+      return;
+    }
+    if (a.kind === "atst") {
+      const prefer = 6.2;
+      const n = norm(target.x - a.x, target.y - a.y);
+      if (d > prefer) this.tryMove(a, n.x * a.speed * dt, n.y * a.speed * dt);
+      if (a.attackCd <= 0 && d < 12) {
+        this.fire(a, target.x - 0.35, target.y, 9, "#ff8844", true);
+        this.fire(a, target.x + 0.35, target.y, 9, "#ff8844", true);
+        a.attackCd = 1.35 * this.tune.fireRate;
+        audio.blaster();
+      }
+      return;
+    }
+    if (a.kind === "palpatine") {
+      const prefer = 5.6;
+      const n = norm(target.x - a.x, target.y - a.y);
+      if (d > prefer) this.tryMove(a, n.x * a.speed * dt, n.y * a.speed * dt);
+      else this.tryMove(a, -n.y * a.speed * 0.4 * dt, n.x * a.speed * 0.4 * dt);
+      if (a.attackCd <= 0 && d < 11) {
+        a.aiT = 0.7;
+        this.burst(a.x, a.y, "#7ec8ff", "ring");
+        this.fire(a, target.x, target.y, 12, "#6ec8ff", true);
+        this.fire(a, target.x + 0.5, target.y - 0.3, 10, "#9ad8ff", true);
+        a.attackCd = 1.15 * this.tune.fireRate;
+        audio.force();
+        this.message = "FORCE LIGHTNING";
+      }
+      return;
+    }
     if (a.kind === "heavy") {
       const prefer = 4.4;
       const n = norm(target.x - a.x, target.y - a.y);
@@ -1013,11 +1125,12 @@ export class GroundMission {
       a.facing = Math.atan2(aim.y - a.y, aim.x - a.x);
     }
     const assist = this.lockedEnemy();
-    if (!def || def.weapon === "saber") {
-      this.melee(a, 18, 1.7);
+    if (!def || def.weapon === "saber" || def.weapon === "spear") {
+      this.melee(a, def?.weapon === "spear" ? 16 : 18, def?.weapon === "spear" ? 1.55 : 1.7);
       this.slashArc(a);
-      a.attackCd = 0.38;
-      audio.saber();
+      a.attackCd = def?.weapon === "spear" ? 0.3 : 0.38;
+      if (def?.weapon === "spear") audio.clash();
+      else audio.saber();
     } else if (def.weapon === "bowcaster") {
       const tx = assist ? assist.x : a.x + Math.cos(a.facing) * 8;
       const ty = assist ? assist.y : a.y + Math.sin(a.facing) * 8;
@@ -1049,7 +1162,28 @@ export class GroundMission {
     if (!ab || a.cd[index]! > 0) return;
     a.cd[index] = ab.cooldown;
     const id = ab.id;
-    if (id === "saber") {
+    if (id === "spear") {
+      this.melee(a, 20, 1.5);
+      this.slashArc(a);
+      audio.clash();
+    } else if (id === "sling") {
+      const enemy = this.nearestEnemy(a);
+      if (enemy) {
+        enemy.stun = 2.4;
+        this.hurt(enemy, this.outgoing(a, 14), a);
+      }
+      this.burst(a.x, a.y, "#d7b07a", "ring");
+      audio.clash();
+    } else if (id === "logtrap") {
+      for (const e of this.actors) {
+        if (e.team === "empire" && dist(a.x, a.y, e.x, e.y) < 4.4) {
+          e.stun = 2.8;
+          this.hurt(e, this.outgoing(a, 18), a);
+        }
+      }
+      this.burst(a.x, a.y, "#8a5a32", "ring");
+      audio.explosion();
+    } else if (id === "saber") {
       this.melee(a, 22, 1.5);
       this.slashArc(a);
       audio.saber();
@@ -1370,12 +1504,14 @@ export class GroundMission {
     if (this.act === 1) {
       if (this.stage === 1) return this.terminals[0]?.done === true;
       if (this.stage === 2) return Boolean(this.terminals[1]?.done && this.terminals[2]?.done);
+      if (this.episode === "ep6") return this.terminals[3]?.done === true;
       return true;
     }
     if (this.stage === 1) return this.terminals[0]?.done === true;
-    if (this.episode === "ep5" && this.act === 3 && this.stage === 2) return true;
+    if ((this.episode === "ep5" || this.episode === "ep6") && this.act === 3 && this.stage === 2) return true;
     if (this.stage === 2) return Boolean(this.terminals[1]?.done && this.terminals[2]?.done);
     if (this.episode === "ep5") return true;
+    if (this.episode === "ep6" && this.act === 2) return this.terminals[3]?.done === true;
     return this.terminals[3]?.done === true;
   }
 
@@ -1422,21 +1558,28 @@ export class GroundMission {
         this.message = "SNOWSPEEDERS — ENGAGE THE AT-AT";
         return;
       }
-      const bossDown = this.vaderSpawned && !this.actors.some((a) => (a.kind === "vader" || a.kind === "boba") && !a.down);
+      if (this.episode === "ep6" && this.act === 3) {
+        this.falconLaunch = true;
+        this.message = "MILLENNIUM FALCON — REACTOR CORE RUN";
+        return;
+      }
+      const bossDown = this.vaderSpawned && !this.actors.some((a) => (a.kind === "vader" || a.kind === "boba" || a.kind === "atst" || a.kind === "palpatine") && !a.down);
       const escapeReady =
-        this.episode === "ep5"
-          ? bossDown
-          : this.act === 1
+        this.episode === "ep6"
+          ? bossDown && this.stageTerminalsDone()
+          : this.episode === "ep5"
             ? bossDown
-            : bossDown && this.stageTerminalsDone() && this.leiaRescued;
+            : this.act === 1
+              ? bossDown
+              : bossDown && this.stageTerminalsDone() && this.leiaRescued;
       if (escapeReady) {
         this.doorsOpen[2] = true;
         this.doorOpen = true;
-        this.message = this.episode === "ep5" ? "ROUTE CLEAR — REACH THE FALCON" : this.act === 1 ? "HANGAR CLEAR — REACH THE CORRIDOR" : "ESCAPE LOCK OPEN — REACH THE FALCON";
+        this.message = this.episode === "ep6" ? (this.act === 1 ? "BARGE CLEAR — REACH THE SKIFF" : "SHIELD DOWN — REACH THE EXTRACTION") : this.episode === "ep5" ? "ROUTE CLEAR — REACH THE FALCON" : this.act === 1 ? "HANGAR CLEAR — REACH THE CORRIDOR" : "ESCAPE LOCK OPEN — REACH THE FALCON";
       }
       if (this.doorOpen && p.x > this.w - 3.2) {
         this.won = true;
-        this.message = this.episode === "ep5" ? "FALCON AWAY" : this.act === 1 ? "HANGAR SECURED" : "DETENTION BLOCK ESCAPED";
+        this.message = this.episode === "ep6" ? (this.act === 1 ? "SAIL BARGE DESTROYED" : "SHIELD GENERATOR DESTROYED") : this.episode === "ep5" ? "FALCON AWAY" : this.act === 1 ? "HANGAR SECURED" : "DETENTION BLOCK ESCAPED";
         audio.stopHum();
       }
     }
@@ -1561,21 +1704,56 @@ export class GroundMission {
         highlight: { x: doorX, y: doorY, kind: "door" },
       };
     }
+    if (this.episode === "ep6" && this.act === 3 && this.stage === 1) {
+      const vader = this.actors.find((a) => a.kind === "vader" && !a.down);
+      if (vader) {
+        return {
+          line: "STAGE 1/3 — DUEL: Defeat Darth Vader",
+          waypoint: { x: vader.x, y: vader.y },
+          assist: this.assistFor(["lukejedi"], "Tap to swap to Luke (Jedi) & Fight", 0),
+          highlight: { x: vader.x, y: vader.y, kind: "enemy" },
+        };
+      }
+    }
+    if (this.episode === "ep6" && this.act === 3 && this.stage === 2) {
+      const pal = this.actors.find((a) => a.kind === "palpatine" && !a.down);
+      if (pal) {
+        return {
+          line: "STAGE 2/3 — BOSS: Defeat Emperor Palpatine",
+          waypoint: { x: pal.x, y: pal.y },
+          assist: this.assistFor(["lukejedi"], "Tap to swap to Luke (Jedi) & Fight", 0),
+          highlight: { x: pal.x, y: pal.y, kind: "enemy" },
+        };
+      }
+    }
     if (this.stage === 3) {
-      const vader = this.actors.find((a) => (a.kind === "vader" || a.kind === "boba") && !a.down);
+      const vader = this.actors.find((a) => (a.kind === "vader" || a.kind === "boba" || a.kind === "atst") && !a.down);
       if (vader) {
         return {
           line:
-            this.episode === "ep5"
-              ? vader.kind === "boba"
-                ? "STAGE 3/3 — BOSS: Defeat Boba Fett"
-                : "STAGE 3/3 — BOSS: Survive Vader Phase 2"
-              : this.act === 1
-                ? "STAGE 3/3 — BOSS: Defeat Darth Vader"
-                : "STAGE 3/3 — BOSS: Hold off Vader and slice the escape lock",
+            this.episode === "ep6"
+              ? vader.kind === "atst"
+                ? "STAGE 3/3 — BOSS: Destroy the AT-ST"
+                : "STAGE 3/3 — BOSS: Defeat Boba Fett"
+              : this.episode === "ep5"
+                ? vader.kind === "boba"
+                  ? "STAGE 3/3 — BOSS: Defeat Boba Fett"
+                  : "STAGE 3/3 — BOSS: Survive Vader Phase 2"
+                : this.act === 1
+                  ? "STAGE 3/3 — BOSS: Defeat Darth Vader"
+                  : "STAGE 3/3 — BOSS: Hold off Vader and slice the escape lock",
           waypoint: { x: vader.x, y: vader.y },
-          assist: this.assistFor(["luke", "obiwan", "lukebespin", "lando"], "Tap to swap & Fight", 0),
+          assist: this.assistFor(["luke", "obiwan", "lukebespin", "lukejedi", "wicket", "lando"], "Tap to swap & Fight", 0),
           highlight: { x: vader.x, y: vader.y, kind: "enemy" },
+        };
+      }
+      if (this.episode === "ep6" && !this.stageTerminalsDone()) {
+        const terminal = this.act === 1 ? this.terminals[3]! : this.terminals[3]!;
+        return {
+          line: this.act === 1 ? "STAGE 3/3: Blow the deck cannon" : "STAGE 3/3: Blow the shield generator",
+          waypoint: { x: terminal.x + 0.5, y: terminal.y + 0.5 },
+          assist: this.assistFor(["r2", "c3po"], "Tap to swap to R2-D2 & Slice", 0),
+          highlight: { x: terminal.x + 0.5, y: terminal.y + 0.5, kind: "terminal" },
         };
       }
       if (this.episode === "ep4" && this.act === 2 && !this.stageTerminalsDone()) {
@@ -1588,7 +1766,7 @@ export class GroundMission {
         };
       }
       return {
-        line: this.episode === "ep5" ? "STAGE 3/3: Reach the Millennium Falcon" : this.act === 1 ? "STAGE 3/3: Reach the hangar corridor" : "STAGE 3/3: Reach the Millennium Falcon",
+        line: this.episode === "ep6" ? (this.act === 1 ? "STAGE 3/3: Reach the skiff" : "STAGE 3/3: Reach the extraction point") : this.episode === "ep5" ? "STAGE 3/3: Reach the Millennium Falcon" : this.act === 1 ? "STAGE 3/3: Reach the hangar corridor" : "STAGE 3/3: Reach the Millennium Falcon",
         waypoint: { x: this.w - 2.2, y: doorY },
         assist: null,
         highlight: { x: this.w - 1.5, y: doorY, kind: "door" },
@@ -1599,7 +1777,17 @@ export class GroundMission {
       const terminal = open.slice().sort((a, b) => dist(hero.x, hero.y, a.x, a.y) - dist(hero.x, hero.y, b.x, b.y))[0]!;
       return {
         line:
-          this.episode === "ep5"
+          this.episode === "ep6"
+            ? this.act === 1
+              ? this.stage === 1
+                ? "STAGE 1/3: Clear the dungeon and slice the palace gate"
+                : "STAGE 2/3: Disable both sail-barge deck clamps"
+              : this.act === 2
+                ? this.stage === 1
+                  ? "STAGE 1/3: Clear the speeder trail and slice the sensor"
+                  : "STAGE 2/3: Override both bunker approach relays"
+                : "STAGE 1/3: Clear the throne room guards"
+            : this.episode === "ep5"
             ? this.act === 1
               ? this.stage === 1
                 ? "STAGE 1/3: Clear Probe Droids and slice the shield relay"
@@ -1685,6 +1873,7 @@ export class GroundMission {
       active: this.active,
       difficulty: this.difficulty,
       speederLaunch: this.speederLaunch,
+      falconLaunch: this.falconLaunch,
     };
   }
 
@@ -1705,8 +1894,10 @@ export class GroundMission {
     lost: boolean;
     active?: number;
     speederLaunch?: boolean;
+    falconLaunch?: boolean;
   }): void {
     if (data.speederLaunch) this.speederLaunch = true;
+    if (data.falconLaunch) this.falconLaunch = true;
     this.actors = data.actors;
     this.shots = data.shots;
     this.terminals = data.terminals;

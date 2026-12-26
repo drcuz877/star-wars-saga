@@ -251,7 +251,7 @@ export class NetClient {
   }
 
   async createRoom(name: string, episodeId = "ep4"): Promise<boolean> {
-    this.episodeId = episodeId === "ep5" ? "ep5" : "ep4";
+    this.episodeId = episodeId === "ep6" ? "ep6" : episodeId === "ep5" ? "ep5" : "ep4";
     const ok = await this.connect();
     if (!ok) {
       this.lastError = "Co-op is offline. Solo play still works.";

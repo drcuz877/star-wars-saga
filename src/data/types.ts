@@ -9,9 +9,11 @@ export type CharacterId =
   | "r2"
   | "c3po"
   | "lando"
-  | "lukebespin";
+  | "lukebespin"
+  | "lukejedi"
+  | "wicket";
 
-export type EnemyKind = "trooper" | "officer" | "heavy" | "vader" | "boba" | "snow" | "probe" | "tie" | "turret" | "atat";
+export type EnemyKind = "trooper" | "officer" | "heavy" | "vader" | "boba" | "snow" | "probe" | "gamorrean" | "scout" | "palpatine" | "atst" | "tie" | "turret" | "atat";
 
 export type Difficulty = "padawan" | "knight" | "master";
 
@@ -34,7 +36,7 @@ export interface CharacterDef {
   maxHp: number;
   speed: number;
   radius: number;
-  weapon: "saber" | "blaster" | "bowcaster" | "droid";
+  weapon: "saber" | "blaster" | "bowcaster" | "droid" | "spear";
   saberColor?: string;
   abilities: [AbilityDef, AbilityDef, AbilityDef, AbilityDef];
 }
@@ -64,6 +66,7 @@ export interface EpisodeDef {
 export interface SaveData {
   episode4Complete: boolean;
   episode5Complete: boolean;
+  episode6Complete: boolean;
   freePlayUnlocked: boolean;
   muted: boolean;
   lastSquad: CharacterId[];

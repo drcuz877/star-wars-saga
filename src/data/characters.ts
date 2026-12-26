@@ -43,7 +43,7 @@ export const CHARACTERS: Record<CharacterId, CharacterDef> = {
     id: "han",
     name: "Han Solo",
     title: "Corellian Smuggler",
-    episodeIds: ["ep4", "ep5"],
+    episodeIds: ["ep4", "ep5", "ep6"],
     color: "#3d4a63",
     accent: "#f0c14a",
     maxHp: 110,
@@ -61,7 +61,7 @@ export const CHARACTERS: Record<CharacterId, CharacterDef> = {
     id: "chewie",
     name: "Chewbacca",
     title: "Wookiee Warrior",
-    episodeIds: ["ep4", "ep5"],
+    episodeIds: ["ep4", "ep5", "ep6"],
     color: "#8a5a32",
     accent: "#e8a15a",
     maxHp: 170,
@@ -79,7 +79,7 @@ export const CHARACTERS: Record<CharacterId, CharacterDef> = {
     id: "leia",
     name: "Leia Organa",
     title: "Rebel Princess",
-    episodeIds: ["ep4", "ep5"],
+    episodeIds: ["ep4", "ep5", "ep6"],
     color: "#f2f0ea",
     accent: "#f4d27a",
     maxHp: 105,
@@ -97,7 +97,7 @@ export const CHARACTERS: Record<CharacterId, CharacterDef> = {
     id: "r2",
     name: "R2-D2",
     title: "Astromech",
-    episodeIds: ["ep4", "ep5"],
+    episodeIds: ["ep4", "ep5", "ep6"],
     color: "#dfe7f2",
     accent: "#3ec6ff",
     maxHp: 95,
@@ -115,7 +115,7 @@ export const CHARACTERS: Record<CharacterId, CharacterDef> = {
     id: "c3po",
     name: "C-3PO",
     title: "Protocol Droid",
-    episodeIds: ["ep4", "ep5"],
+    episodeIds: ["ep4", "ep5", "ep6"],
     color: "#e0b84a",
     accent: "#ffe08a",
     maxHp: 90,
@@ -133,7 +133,7 @@ export const CHARACTERS: Record<CharacterId, CharacterDef> = {
     id: "lando",
     name: "Lando Calrissian",
     title: "Baron Administrator",
-    episodeIds: ["ep5"],
+    episodeIds: ["ep5", "ep6"],
     color: "#3a4d78",
     accent: "#f0c14a",
     maxHp: 115,
@@ -166,9 +166,52 @@ export const CHARACTERS: Record<CharacterId, CharacterDef> = {
       { key: "R", id: "deflect", name: "Deflect", short: "Guard", cooldown: 7, icon: "◈" },
     ],
   },
+  lukejedi: {
+    id: "lukejedi",
+    name: "Luke Skywalker",
+    title: "Jedi Knight",
+    episodeIds: ["ep6"],
+    color: "#1c1c1c",
+    accent: "#5dff7a",
+    maxHp: 140,
+    speed: 152,
+    radius: 13,
+    weapon: "saber",
+    saberColor: "#5dff7a",
+    abilities: [
+      { key: "Q", id: "saber", name: "Saber Strike", short: "Cleave", cooldown: 0.4, icon: "⚔" },
+      { key: "W", id: "push", name: "Force Push", short: "Push", cooldown: 5, icon: "〰" },
+      { key: "E", id: "sense", name: "Force Sense", short: "Sense", cooldown: 10, icon: "◉" },
+      { key: "R", id: "deflect", name: "Deflect", short: "Guard", cooldown: 6.5, icon: "◈" },
+    ],
+  },
+  wicket: {
+    id: "wicket",
+    name: "Wicket",
+    title: "Ewok Warrior",
+    episodeIds: ["ep6"],
+    color: "#8a5a32",
+    accent: "#d7b07a",
+    maxHp: 100,
+    speed: 146,
+    radius: 11,
+    weapon: "spear",
+    abilities: [
+      { key: "Q", id: "spear", name: "Spear Thrust", short: "Spear", cooldown: 0.32, icon: "➶" },
+      { key: "W", id: "sling", name: "Stun Sling", short: "Sling", cooldown: 4.8, icon: "◎" },
+      { key: "E", id: "logtrap", name: "Log Trap", short: "Trap", cooldown: 8.5, icon: "▤" },
+      { key: "R", id: "dash", name: "Forest Dash", short: "Dash", cooldown: 4, icon: "↠" },
+    ],
+  },
 };
 
-export const ROSTER: CharacterId[] = ["luke", "leia", "han", "chewie", "obiwan", "r2", "c3po", "lando", "lukebespin"];
+export const ROSTER: CharacterId[] = ["luke", "leia", "han", "chewie", "obiwan", "r2", "c3po", "lando", "lukebespin", "lukejedi", "wicket"];
+
+export const EP6_SQUADS: Record<1 | 2 | 3, CharacterId[]> = {
+  1: ["lukejedi", "leia", "han", "chewie", "lando", "r2", "c3po"],
+  2: ["wicket", "han", "leia", "chewie", "r2", "c3po"],
+  3: ["lukejedi", "lando", "chewie", "han", "leia", "r2"],
+};
 
 export const EP5_SQUADS: Record<1 | 2 | 3, CharacterId[]> = {
   1: ["luke", "han", "leia", "chewie", "r2", "c3po"],
@@ -182,4 +225,12 @@ export function charactersForEpisode(episodeId: string): CharacterDef[] {
 
 export function isCharacterId(value: string): value is CharacterId {
   return value in CHARACTERS;
+}
+
+export function heroLabel(id: CharacterId): string {
+  if (id === "lukejedi") return "Luke (Jedi)";
+  if (id === "lukebespin") return "Luke (Bespin)";
+  if (id === "r2") return "R2-D2";
+  if (id === "c3po") return "C-3PO";
+  return CHARACTERS[id].name.split(" ")[0] ?? id;
 }
