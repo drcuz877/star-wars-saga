@@ -1,7 +1,8 @@
 import * as THREE from "three";
 import type { TrenchRun } from "../game/trench";
-import { createTie, createTurret, createXWing, disposeObject } from "./models";
-import { makePanelMaps, makeStarTexture } from "./textures";
+import { applyXWingHull, createTie, createTurret, createXWing, disposeObject } from "./models";
+import { makeStarTexture } from "./textures";
+import { loadArtTexture } from "./art";
 
 export class TrenchRenderer {
   readonly scene = new THREE.Scene();
@@ -21,11 +22,24 @@ export class TrenchRenderer {
   private sparkGeo = new THREE.SphereGeometry(0.14, 6, 6);
   private built = false;
   private scroll = 0;
+  private artWall: THREE.Texture | null = null;
+  private artHull: THREE.Texture | null = null;
+  private artReady: Promise<void>;
 
   constructor() {
     this.scene.add(this.root);
     this.scene.background = new THREE.Color("#050814");
     this.scene.fog = new THREE.Fog("#070b16", 96, 280);
+    this.artReady = Promise.all([
+      loadArtTexture("./art/textures/trench_wall.png", true),
+      loadArtTexture("./art/textures/xwing_hull.png", true),
+    ]).then(([wall, hull]) => {
+      wall.repeat.set(4, 28);
+      hull.repeat.set(1, 1);
+      this.artWall = wall;
+      this.artHull = hull;
+      applyXWingHull(this.player, hull);
+    });
   }
 
   project(x: number, y: number, z: number, viewW: number, viewH: number): { x: number; y: number; visible: boolean } {
@@ -45,7 +59,15 @@ export class TrenchRenderer {
   }
 
   sync(game: TrenchRun, dt: number): void {
-    if (!this.built) this.build(game);
+    if (!this.built) {
+      if (!this.artWall || !this.artHull) {
+        void this.artReady.then(() => {
+          if (!this.built) this.build(game);
+        });
+        return;
+      }
+      this.build(game);
+    }
     this.scroll += game.speed * dt * 0.35;
     if (this.trench) this.trench.position.z = (this.scroll % 8) - 4;
 
@@ -56,6 +78,7 @@ export class TrenchRenderer {
     while (this.wingmen.length < game.wingmen.length) {
       const wing = createXWing();
       wing.scale.setScalar(0.78);
+      if (this.artHull) applyXWingHull(wing, this.artHull);
       this.root.add(wing);
       this.wingmen.push(wing);
     }
@@ -94,7 +117,7 @@ export class TrenchRenderer {
     for (const bolt of game.bolts) {
       let mesh = this.bolts.get(bolt);
       if (!mesh) {
-        const color = bolt.torpedo ? "#ffe08a" : bolt.team === "rebel" ? "#ff4d5a" : "#39ff7a";
+        const color = bolt.torpedo ? "#ffe08a" : bolt.team === "rebel" ? "#ff3355" : "#39ff7a";
         mesh = new THREE.Mesh(
           this.boltGeo,
           new THREE.MeshStandardMaterial({ color, emissive: color, emissiveIntensity: 2.4 }),
@@ -195,6 +218,7 @@ export class TrenchRenderer {
     for (const tex of this.textures) tex.dispose();
     this.textures = [];
     this.player = createXWing();
+    if (this.artHull) applyXWingHull(this.player, this.artHull);
     this.sky = null;
     this.starField = null;
     this.boltGeo.dispose();
@@ -205,12 +229,9 @@ export class TrenchRenderer {
 
   private build(game: TrenchRun): void {
     this.built = true;
-    const maps = makePanelMaps("trench");
     const stars = makeStarTexture();
-    this.textures.push(maps.map, maps.roughnessMap, maps.normalMap, stars);
-    maps.map.repeat.set(3, 22);
-    maps.normalMap.repeat.set(3, 22);
-    maps.roughnessMap.repeat.set(3, 22);
+    this.textures.push(stars);
+    const wallMap = this.artWall!;
 
     const sky = new THREE.Mesh(
       new THREE.SphereGeometry(300, 32, 20),
@@ -242,12 +263,10 @@ export class TrenchRenderer {
     this.root.add(hemi, sun);
 
     const wallMat = new THREE.MeshStandardMaterial({
-      map: maps.map,
-      roughnessMap: maps.roughnessMap,
-      normalMap: maps.normalMap,
+      map: wallMap,
       metalness: 0.66,
       roughness: 0.36,
-      color: "#c5d0de",
+      color: "#d5deea",
     });
     const floorMat = wallMat.clone();
     floorMat.color = new THREE.Color("#7d8a9c");

@@ -176,7 +176,7 @@ export function renderGroundHud(hud: GroundHud, muted: boolean): string {
   return `
     <div class="hud">
       <button class="mute-btn" data-action="mute">${muted ? "MUTED" : "SOUND"}</button>
-      <button class="view-btn" data-action="reset-view">⟳ View</button>
+      <button class="view-btn" data-action="reset-view">View</button>
       <div class="enemy-hp-layer" data-hp-layer></div>
       <div class="hud-top">
         <div class="portraits">${portraits}</div>
@@ -268,7 +268,7 @@ export function renderTrenchHud(hud: TrenchHud, muted: boolean): string {
   return `
     <div class="trench-hud">
       <button class="mute-btn" data-action="mute">${muted ? "MUTED" : "SOUND"}</button>
-      <button class="view-btn" data-action="reset-view">⟳ View</button>
+      <button class="view-btn" data-action="reset-view">View</button>
       <div class="enemy-hp-layer" data-hp-layer></div>
       <div class="tl">MISSION: TRENCH RUN<br/>TARGET: DEATH STAR</div>
       <div class="objective-banner">${escapeHtml(hud.objectiveLine)}</div>

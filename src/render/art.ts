@@ -1,0 +1,79 @@
+import * as THREE from "three";
+import type { CharacterId } from "../data/types";
+
+const loader = new THREE.TextureLoader();
+const cache = new Map<string, Promise<THREE.Texture>>();
+
+export function artUrl(path: string): string {
+  return new URL(path.replace(/^\.\//, ""), document.baseURI).href;
+}
+
+export function portraitUrl(id: CharacterId): string {
+  const file = id === "r2" ? "r2d2" : id;
+  return `./art/portraits/${file}.png`;
+}
+
+export function spriteFile(kind: string, charId?: CharacterId): string {
+  if (kind === "trooper") return "stormtrooper";
+  if (kind === "officer") return "officer";
+  if (kind === "vader") return "vader";
+  if (kind === "leia" || charId === "leia") return "leia";
+  if (charId === "r2") return "r2d2";
+  return charId ?? "luke";
+}
+
+export function loadArtTexture(path: string, repeat = false): Promise<THREE.Texture> {
+  const key = `${path}|${repeat ? 1 : 0}`;
+  const hit = cache.get(key);
+  if (hit) return hit;
+  const pending = new Promise<THREE.Texture>((resolve, reject) => {
+    loader.load(
+      artUrl(path),
+      (tex) => {
+        tex.colorSpace = THREE.SRGBColorSpace;
+        tex.anisotropy = 4;
+        if (repeat) {
+          tex.wrapS = THREE.RepeatWrapping;
+          tex.wrapT = THREE.RepeatWrapping;
+        }
+        resolve(tex);
+      },
+      undefined,
+      (err) => reject(err instanceof Error ? err : new Error(`Failed to load ${path}`)),
+    );
+  });
+  cache.set(key, pending);
+  return pending;
+}
+
+export interface SpriteRig {
+  root: THREE.Group;
+  sprite: THREE.Sprite;
+  shadow: THREE.Mesh;
+  height: number;
+}
+
+export async function createSpriteRig(kind: string, charId?: CharacterId): Promise<SpriteRig> {
+  const file = spriteFile(kind, charId);
+  const tex = await loadArtTexture(`./art/sprites/${file}.png`);
+  const height = kind === "vader" ? 2.55 : file === "r2d2" ? 1.35 : file === "chewie" ? 2.05 : 1.85;
+  const material = new THREE.SpriteMaterial({
+    map: tex,
+    transparent: true,
+    depthWrite: false,
+    alphaTest: 0.08,
+  });
+  const sprite = new THREE.Sprite(material);
+  sprite.center.set(0.5, 0.06);
+  sprite.scale.set(height, height, 1);
+  sprite.position.y = 0.02;
+  const shadow = new THREE.Mesh(
+    new THREE.CircleGeometry(kind === "vader" ? 0.62 : 0.42, 20),
+    new THREE.MeshBasicMaterial({ color: "#05070c", transparent: true, opacity: 0.42, depthWrite: false }),
+  );
+  shadow.rotation.x = -Math.PI / 2;
+  shadow.position.y = 0.03;
+  const root = new THREE.Group();
+  root.add(shadow, sprite);
+  return { root, sprite, shadow, height };
+}

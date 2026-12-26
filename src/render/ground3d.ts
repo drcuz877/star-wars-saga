@@ -1,21 +1,12 @@
 import * as THREE from "three";
 import type { GroundMission } from "../game/ground";
 import type { Actor, Fx, Shot } from "../game/ground";
-import { makePanelMaps, makeSignTexture, makeStarTexture } from "./textures";
-import {
-  createFalcon,
-  createHeroRig,
-  createLeiaNpcRig,
-  createOfficerRig,
-  createTie,
-  createTrooperRig,
-  createVaderRig,
-  disposeObject,
-  type ActorRig,
-} from "./models";
+import { makeSignTexture, makeStarTexture } from "./textures";
+import { createFalcon, createTie, disposeObject } from "./models";
+import { createSpriteRig, loadArtTexture, type SpriteRig } from "./art";
 
 interface LiveActor {
-  rig: ActorRig;
+  rig: SpriteRig;
   lastX: number;
   lastY: number;
   swing: number;
@@ -48,12 +39,24 @@ export class GroundRenderer {
   private highlightRing: THREE.Mesh | null = null;
   private viewW = 1280;
   private viewH = 800;
+  private artFloor: THREE.Texture | null = null;
+  private artWall: THREE.Texture | null = null;
+  private artReady: Promise<void>;
 
   constructor() {
     this.camera = new THREE.PerspectiveCamera(40, 1, 0.1, 140);
     this.scene.add(this.root);
     this.scene.background = new THREE.Color("#070b12");
     this.scene.fog = new THREE.Fog("#070b12", 36, 96);
+    this.artReady = Promise.all([
+      loadArtTexture("./art/textures/ds_floor.png", true),
+      loadArtTexture("./art/textures/ds_wall.png", true),
+    ]).then(([floor, wall]) => {
+      floor.repeat.set(8, 8);
+      wall.repeat.set(2, 3);
+      this.artFloor = floor;
+      this.artWall = wall;
+    });
   }
 
   project(x: number, y: number, z: number, viewW: number, viewH: number): { x: number; y: number; visible: boolean } {
@@ -105,7 +108,15 @@ export class GroundRenderer {
   }
 
   sync(game: GroundMission, dt: number): void {
-    if (this.builtAct !== game.act) this.build(game);
+    if (this.builtAct !== game.act) {
+      if (!this.artFloor || !this.artWall) {
+        void this.artReady.then(() => {
+          if (this.builtAct !== game.act) this.build(game);
+        });
+        return;
+      }
+      this.build(game);
+    }
     const hero = game.actors.find((a) => a.id === `p${game.active}`) ?? game.actors[0];
     if (hero) {
       const target = new THREE.Vector3(hero.x, 0.55, hero.y);
@@ -119,6 +130,7 @@ export class GroundRenderer {
     const cam = new THREE.Vector3(this.focus.x + dist, height, this.focus.z + dist * 0.96);
     this.camera.position.copy(cam);
     this.camera.lookAt(this.focus.x - 0.15, 1.15, this.focus.z - 0.25);
+    this.camera.updateMatrixWorld();
     this.syncGuides(game);
     if (this.placard) {
       const portrait = this.camera.aspect < 0.85;
@@ -195,50 +207,35 @@ export class GroundRenderer {
   private build(game: GroundMission): void {
     this.clearRoot();
     this.builtAct = game.act;
-    const floorMaps = makePanelMaps("floor");
-    const wallMaps = makePanelMaps("wall");
-    const grateMaps = makePanelMaps("grate");
-    this.textures.push(
-      floorMaps.map,
-      floorMaps.roughnessMap,
-      floorMaps.normalMap,
-      wallMaps.map,
-      wallMaps.roughnessMap,
-      wallMaps.normalMap,
-      grateMaps.map,
-      grateMaps.roughnessMap,
-      grateMaps.normalMap,
-    );
-    floorMaps.map.repeat.set(1, 1);
-    wallMaps.map.repeat.set(1, 2);
+    const floorMap = this.artFloor!.clone();
+    const wallMap = this.artWall!.clone();
+    floorMap.repeat.set(Math.max(4, game.w / 4), Math.max(4, game.h / 4));
+    wallMap.repeat.set(1.4, game.act === 2 ? 1.6 : 2.4);
+    floorMap.needsUpdate = true;
+    wallMap.needsUpdate = true;
+    this.textures.push(floorMap, wallMap);
 
     const floorMat = new THREE.MeshStandardMaterial({
-      map: floorMaps.map,
-      roughnessMap: floorMaps.roughnessMap,
-      normalMap: floorMaps.normalMap,
-      metalness: 0.52,
-      roughness: 0.38,
-      color: game.act === 2 ? "#d5deea" : "#e0e7f2",
+      map: floorMap,
+      metalness: 0.62,
+      roughness: 0.34,
+      color: game.act === 2 ? "#c5d4e8" : "#d5e2f2",
     });
     const grateMat = new THREE.MeshStandardMaterial({
-      map: grateMaps.map,
-      roughnessMap: grateMaps.roughnessMap,
-      normalMap: grateMaps.normalMap,
-      metalness: 0.72,
-      roughness: 0.32,
-      color: "#b7c8be",
+      map: floorMap,
+      metalness: 0.74,
+      roughness: 0.28,
+      color: "#9eb0c4",
     });
     const wallMat = new THREE.MeshStandardMaterial({
-      map: wallMaps.map,
-      roughnessMap: wallMaps.roughnessMap,
-      normalMap: wallMaps.normalMap,
-      metalness: 0.58,
-      roughness: 0.34,
-      color: game.act === 2 ? "#e4ebf5" : "#e8eef8",
+      map: wallMap,
+      metalness: 0.66,
+      roughness: 0.3,
+      color: game.act === 2 ? "#d5e2f2" : "#e4eefc",
     });
 
-    const hemi = new THREE.HemisphereLight("#f2f7ff", "#3a3228", 1.35);
-    const sun = new THREE.DirectionalLight("#fff4e4", 1.85);
+    const hemi = new THREE.HemisphereLight("#c9dcff", "#1a2433", 1.15);
+    const sun = new THREE.DirectionalLight("#d7e7ff", 1.55);
     sun.position.set(12, 16, 10);
     sun.castShadow = true;
     sun.shadow.mapSize.set(1024, 1024);
@@ -469,50 +466,50 @@ export class GroundRenderer {
     this.root.add(heroLight);
   }
 
-  private makeRig(actor: Actor): ActorRig {
-    if (actor.kind === "trooper") return createTrooperRig();
-    if (actor.kind === "officer") return createOfficerRig();
-    if (actor.kind === "vader") return createVaderRig();
-    if (actor.kind === "leia") return createLeiaNpcRig();
-    return createHeroRig(actor.charId ?? "luke");
+  private makeRig(actor: Actor): SpriteRig {
+    const pending = createSpriteRig(actor.kind, actor.charId);
+    const placeholder: SpriteRig = {
+      root: new THREE.Group(),
+      sprite: new THREE.Sprite(new THREE.SpriteMaterial({ transparent: true, opacity: 0 })),
+      shadow: new THREE.Mesh(),
+      height: 1.8,
+    };
+    placeholder.root.userData.pending = pending;
+    return placeholder;
   }
 
   private pose(live: LiveActor, actor: Actor, time: number, dt: number): void {
+    const pending = live.rig.root.userData.pending as Promise<SpriteRig> | undefined;
+    if (pending) {
+      live.rig.root.userData.pending = undefined;
+      void pending.then((rig) => {
+        this.root.remove(live.rig.root);
+        disposeObject(live.rig.root);
+        live.rig = rig;
+        this.root.add(rig.root);
+      }).catch((err) => {
+        console.error(err);
+      });
+      return;
+    }
     const moving = Math.hypot(actor.x - live.lastX, actor.y - live.lastY) > 0.01;
     live.lastX = actor.x;
     live.lastY = actor.y;
-    live.rig.root.position.set(actor.x, 0.06, actor.y);
-    live.rig.root.scale.setScalar(actor.kind === "vader" ? 2.05 : actor.charId === "r2" ? 1.75 : actor.charId === "chewie" ? 1.55 : 1.82);
-    live.rig.root.rotation.y = Math.atan2(Math.cos(actor.facing), Math.sin(actor.facing));
-    const bob = moving ? Math.sin(time * 10) * 0.045 : Math.sin(time * 2) * 0.014;
-    live.rig.body.position.y = bob;
-    const stride = moving ? Math.sin(time * 10) * 0.5 : 0;
-    live.rig.leftLeg.rotation.x = stride;
-    live.rig.rightLeg.rotation.x = -stride;
-    live.rig.leftArm.rotation.x = -stride * 0.7;
-    live.rig.rightArm.rotation.x = stride * 0.55;
-    if (actor.attackCd > 0.18) live.swing = 0.24;
+    live.rig.root.position.set(actor.x, 0, actor.y);
+    const faceLeft = Math.cos(actor.facing) * this.camera.matrixWorld.elements[0]! + Math.sin(actor.facing) * this.camera.matrixWorld.elements[8]! < 0;
+    const flip = faceLeft ? -1 : 1;
+    live.rig.sprite.scale.set(live.rig.height * flip, live.rig.height, 1);
+    const bob = moving ? Math.sin(time * 10) * 0.06 : Math.sin(time * 2) * 0.02;
+    if (actor.attackCd > 0.18) live.swing = 0.22;
     live.swing = Math.max(0, live.swing - dt);
-    if (live.rig.weapon) live.rig.weapon.rotation.z = live.swing > 0 ? -1.15 : 0;
-    const trail = live.rig.weapon?.getObjectByName("trail");
-    if (trail) trail.visible = live.swing > 0 && !actor.down;
-    if (live.rig.saber) {
-      live.rig.rightArm.rotation.x = live.swing > 0 ? -1.25 : -0.42 + stride * 0.35;
-      live.rig.weapon!.rotation.x = live.swing > 0 ? 0.15 : 0.42;
-    }
-    if (live.down !== actor.down) {
-      live.down = actor.down;
-      live.rig.root.traverse((o) => {
-        const m = o as THREE.Mesh;
-        if (m.isMesh && m.material && "opacity" in m.material) {
-          const material = m.material as THREE.MeshStandardMaterial;
-          material.transparent = actor.down || material.opacity < 1;
-          material.opacity = actor.down ? 0.35 : material.userData.baseOpacity ?? 1;
-        }
-      });
-    }
-    if (live.rig.saberLight) live.rig.saberLight.intensity = actor.down ? 0 : actor.deflect > 0 ? 3.1 : 2.1;
-    if (live.rig.saberGlow) live.rig.saberGlow.visible = !actor.down;
+    const lunge = live.swing > 0 ? 0.16 : 0;
+    live.rig.sprite.position.set(Math.cos(actor.facing) * lunge, 0.02 + bob, Math.sin(actor.facing) * lunge);
+    live.rig.sprite.material.rotation = moving ? Math.sin(time * 10) * 0.06 * flip : 0;
+    const mat = live.rig.sprite.material;
+    mat.color.set(live.swing > 0 ? "#fff4c8" : "#ffffff");
+    mat.opacity = actor.down ? 0.35 : 1;
+    live.rig.shadow.scale.setScalar(actor.down ? 0.7 : 1);
+    live.down = actor.down;
   }
 
   private syncShots(shots: Shot[]): void {

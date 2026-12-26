@@ -374,7 +374,43 @@ export function createXWing(): THREE.Group {
   const light = new THREE.PointLight("#ff4d8d", 2.2, 8);
   light.position.set(0, 0, 1.25);
   ship.add(light);
+  const plume = (x: number, y: number) => {
+    const flame = mesh(
+      geo.cone,
+      new THREE.MeshBasicMaterial({
+        color: "#ff4d8d",
+        transparent: true,
+        opacity: 0.82,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
+      }),
+      0.11,
+      0.72,
+      0.11,
+      x,
+      y,
+      1.42,
+    );
+    flame.rotation.x = Math.PI / 2;
+    flame.name = "plume";
+    ship.add(flame);
+  };
+  plume(-0.16, 0.09);
+  plume(0.16, 0.09);
+  plume(-0.16, -0.09);
+  plume(0.16, -0.09);
   return ship;
+}
+
+export function applyXWingHull(ship: THREE.Group, map: THREE.Texture): void {
+  ship.traverse((obj) => {
+    const meshObj = obj as THREE.Mesh;
+    if (!meshObj.isMesh) return;
+    const material = meshObj.material as THREE.MeshStandardMaterial;
+    if (!material || !material.isMeshStandardMaterial || material.emissiveIntensity > 1.2) return;
+    material.map = map;
+    material.needsUpdate = true;
+  });
 }
 
 export function createTie(vader: boolean): THREE.Group {
