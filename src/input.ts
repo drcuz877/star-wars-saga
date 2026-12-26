@@ -14,6 +14,21 @@ export interface InputState {
 
 const keys = new Set<string>();
 
+const NUMPAD_MOVE = new Set([
+  "Numpad1",
+  "Numpad2",
+  "Numpad3",
+  "Numpad4",
+  "Numpad6",
+  "Numpad7",
+  "Numpad8",
+  "Numpad9",
+]);
+
+function held(...codes: string[]): boolean {
+  return codes.some((code) => keys.has(code));
+}
+
 export class Input {
   state: InputState = {
     moveX: 0,
@@ -169,10 +184,10 @@ export class Input {
   sample(): InputState {
     let mx = 0;
     let my = 0;
-    if (keys.has("KeyA") || keys.has("ArrowLeft")) mx -= 1;
-    if (keys.has("KeyD") || keys.has("ArrowRight")) mx += 1;
-    if (keys.has("KeyW") || keys.has("ArrowUp")) my -= 1;
-    if (keys.has("KeyS") || keys.has("ArrowDown")) my += 1;
+    if (held("KeyA", "ArrowLeft", "Numpad4", "Numpad7", "Numpad1")) mx -= 1;
+    if (held("KeyD", "ArrowRight", "Numpad6", "Numpad9", "Numpad3")) mx += 1;
+    if (held("KeyW", "ArrowUp", "Numpad8", "Numpad7", "Numpad9")) my -= 1;
+    if (held("KeyS", "ArrowDown", "Numpad2", "Numpad1", "Numpad3")) my += 1;
     if (this.joy.active) {
       mx = this.joy.x;
       my = this.joy.y;
@@ -293,15 +308,19 @@ export class Input {
   };
 
   private onKeyDown = (e: KeyboardEvent): void => {
-    if (["Space", "Tab", "ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight"].includes(e.code)) e.preventDefault();
+    if (["Space", "Tab", "ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight"].includes(e.code) || NUMPAD_MOVE.has(e.code)) {
+      e.preventDefault();
+    }
     keys.add(e.code);
     if (e.code === "KeyQ") this.pendingAbility = 0;
     if (e.code === "KeyE") this.pendingAbility = 2;
     if (e.code === "KeyR") this.pendingAbility = 3;
-    if (e.code === "Digit1") this.pendingSwap = 0;
-    if (e.code === "Digit2") this.pendingSwap = 1;
-    if (e.code === "Digit3") this.pendingSwap = 2;
-    if (e.code === "Digit4") this.pendingSwap = 3;
+    if (!e.code.startsWith("Numpad")) {
+      if (e.code === "Digit1") this.pendingSwap = 0;
+      if (e.code === "Digit2") this.pendingSwap = 1;
+      if (e.code === "Digit3") this.pendingSwap = 2;
+      if (e.code === "Digit4") this.pendingSwap = 3;
+    }
     if (e.code === "KeyM") this.pendingMute = true;
     if (e.code === "Tab" && !e.repeat) this.pendingTab = true;
     if (e.code === "KeyW" && !e.repeat) this.wDownAt = performance.now();

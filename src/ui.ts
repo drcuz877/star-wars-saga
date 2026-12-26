@@ -94,7 +94,7 @@ export function renderBrief(squad: CharacterId[], difficulty: Difficulty): strin
   return `
     <section class="screen">
       <div class="brand"><p>EPISODE IV</p><h1>A NEW HOPE</h1></div>
-      <p class="help">Pick a squad of four. Swap anytime with portraits, 1–4, or Tab. Acts: Hangar Bay 327, Detention Block AA-23, Trench Run.</p>
+      <p class="help">Pick a squad of four. Move with WASD / Arrows / Numpad. Swap anytime with portraits, 1–4, or Tab. Acts: Hangar Bay 327, Detention Block AA-23, Trench Run.</p>
       ${renderDifficultyPicker(difficulty)}
       <div class="squad-pick">${picks}</div>
       <div class="menu-row">
@@ -111,7 +111,7 @@ export function renderFreePlay(save: SaveData, act: number, hero: CharacterId): 
   return `
     <section class="screen">
       <div class="brand"><p>FREE PLAY REMIX</p><h1>ANY ACT, ANY HERO</h1></div>
-      <p class="help">${save.freePlayUnlocked ? "Replay a single act with your chosen lead. The rest of the squad fills from the Episode IV roster." : "Complete Episode IV to unlock Free Play."}</p>
+      <p class="help">${save.freePlayUnlocked ? "Replay a single act with your chosen lead. Move with WASD / Arrows / Numpad. The rest of the squad fills from the Episode IV roster." : "Complete Episode IV to unlock Free Play."}</p>
       ${renderDifficultyPicker(save.difficulty)}
       <div class="menu-row">
         <button data-action="free-act" data-act="1">ACT 1 HANGAR</button>
