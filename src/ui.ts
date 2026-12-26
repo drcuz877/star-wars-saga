@@ -4,6 +4,7 @@ import type { CharacterId, SaveData } from "./data/types";
 import type { GroundHud } from "./game/ground";
 import type { TrenchHud } from "./game/trench";
 import type { RoomSnapshot } from "./net";
+import { portraitMarkup } from "./portraits";
 
 export type Screen =
   | "title"
@@ -17,14 +18,7 @@ export type Screen =
   | "result";
 
 function portraitFace(id: CharacterId): string {
-  const c = CHARACTERS[id];
-  const initials = c.name
-    .split(/[\s-]+/)
-    .map((p) => p[0])
-    .join("")
-    .slice(0, 2);
-  const dark = id === "han" || id === "chewie" || id === "obiwan";
-  return `<div class="face ${dark ? "dark" : "light"}" style="background:${c.color}">${initials}</div>`;
+  return portraitMarkup(id);
 }
 
 export function renderTitle(muted: boolean): string {

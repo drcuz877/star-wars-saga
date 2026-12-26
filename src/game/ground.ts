@@ -18,7 +18,7 @@ export interface GroundHud {
   abilities: { name: string; short: string; key: string; cd: number; max: number; icon: string }[];
 }
 
-interface Actor {
+export interface Actor {
   id: string;
   team: "rebel" | "empire";
   kind: "hero" | "trooper" | "officer" | "vader" | "leia";
@@ -42,7 +42,7 @@ interface Actor {
   controlled: boolean;
 }
 
-interface Shot {
+export interface Shot {
   x: number;
   y: number;
   vx: number;
@@ -55,7 +55,7 @@ interface Shot {
   stun?: boolean;
 }
 
-interface Fx {
+export interface Fx {
   x: number;
   y: number;
   life: number;
@@ -67,7 +67,7 @@ interface Fx {
   ty?: number;
 }
 
-interface Terminal {
+export interface Terminal {
   x: number;
   y: number;
   progress: number;
@@ -103,6 +103,8 @@ export class GroundMission {
   smoke: { x: number; y: number; t: number }[] = [];
   banner: string;
   objective: string;
+  aimProjector: ((sx: number, sy: number, viewW: number, viewH: number) => { x: number; y: number }) | null = null;
+  moveProjector: ((mx: number, my: number) => { x: number; y: number }) | null = null;
 
   constructor(act: 1 | 2, squad: CharacterId[], banner: string, objective: string) {
     this.act = act;
@@ -359,6 +361,7 @@ export class GroundMission {
   }
 
   private screenMoveToWorld(mx: number, my: number): { x: number; y: number } {
+    if (this.moveProjector) return this.moveProjector(mx, my);
     // Inverse of isometric: sx = (x-y)*TILE, sy = (x+y)*TILE*0.5
     const x = my + mx;
     const y = my - mx;
@@ -837,6 +840,7 @@ export class GroundMission {
   }
 
   screenToWorld(sx: number, sy: number, viewW: number, viewH: number): { x: number; y: number } {
+    if (this.aimProjector) return this.aimProjector(sx, sy, viewW, viewH);
     const x = sx - viewW / 2 + this.camX;
     const y = sy - viewH / 2 + this.camY;
     const wx = (y / (TILE * 0.5) + x / TILE) / 2;

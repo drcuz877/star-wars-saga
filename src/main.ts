@@ -7,6 +7,9 @@ import { GroundMission } from "./game/ground";
 import { TrenchRun } from "./game/trench";
 import { Input } from "./input";
 import { net } from "./net";
+import { GLHost, MenuScene, hasWebGL } from "./render/gl";
+import { GroundRenderer } from "./render/ground3d";
+import { TrenchRenderer } from "./render/trench3d";
 import { loadSave, markEpisode4Complete, writeSave } from "./save";
 import {
   renderBrief,
@@ -23,7 +26,6 @@ import {
 
 const canvas = document.querySelector<HTMLCanvasElement>("#game")!;
 const ui = document.querySelector<HTMLDivElement>("#ui")!;
-const ctx = canvas.getContext("2d")!;
 const input = new Input(canvas);
 
 let save: SaveData = loadSave();
@@ -44,15 +46,24 @@ let resultTitle = "";
 let resultBody = "";
 let resultNext = "CONTINUE";
 let resultAction = "next-act";
-let stars = Array.from({ length: 90 }, () => ({ x: Math.random(), y: Math.random(), z: Math.random() }));
+
+const webglOk = hasWebGL();
+const gl = webglOk ? new GLHost(canvas) : null;
+const menu = webglOk ? new MenuScene() : null;
+let groundView: GroundRenderer | null = null;
+let trenchView: TrenchRenderer | null = null;
+
+if (!webglOk) {
+  ui.innerHTML = `<section class="screen"><div class="brand"><h1>WEBGL REQUIRED</h1></div><p class="help">This 3D saga needs WebGL. Try a current desktop or mobile browser.</p></section>`;
+}
 
 function resize(): void {
-  const dpr = Math.min(2, window.devicePixelRatio || 1);
-  canvas.width = Math.floor(window.innerWidth * dpr);
-  canvas.height = Math.floor(window.innerHeight * dpr);
-  canvas.style.width = `${window.innerWidth}px`;
-  canvas.style.height = `${window.innerHeight}px`;
-  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  gl?.resize();
+  const w = window.innerWidth;
+  const h = window.innerHeight;
+  menu?.resize(w, h);
+  groundView?.resize(w, h);
+  trenchView?.resize(w, h);
 }
 window.addEventListener("resize", resize);
 resize();
@@ -63,6 +74,7 @@ function show(next: Screen): void {
 }
 
 function paintUi(): void {
+  if (!webglOk) return;
   if (screen === "title") ui.innerHTML = renderTitle(save.muted);
   else if (screen === "hub") ui.innerHTML = renderHub(save);
   else if (screen === "brief") ui.innerHTML = renderBrief(squad);
@@ -187,17 +199,31 @@ net.on((msg) => {
   }
 });
 
+function disposeViews(): void {
+  groundView?.dispose();
+  trenchView?.dispose();
+  groundView = null;
+  trenchView = null;
+}
+
 function startAct(next: 1 | 2 | 3): void {
   act = next;
   ground = null;
   trench = null;
+  disposeViews();
   const ep = getEpisode("ep4")!;
   const def = ep.acts[next - 1]!;
   if (next === 3) {
     trench = new TrenchRun(Math.max(0, (net.room?.players.length ?? 1) - 1));
+    trenchView = new TrenchRenderer();
+    trenchView.resize(window.innerWidth, window.innerHeight);
     show("trench");
   } else {
     ground = new GroundMission(next, squad, def.banner, def.objective);
+    groundView = new GroundRenderer();
+    groundView.resize(window.innerWidth, window.innerHeight);
+    ground.aimProjector = (sx, sy, w, h) => groundView!.aim(sx, sy, w, h);
+    ground.moveProjector = (mx, my) => groundView!.move(mx, my);
     if (CHARACTERS[squad[0]!].weapon === "saber") audio.startHum();
     show("ground");
   }
@@ -234,22 +260,13 @@ function finishAct(won: boolean): void {
   show("result");
 }
 
-function drawMenuBackdrop(dt: number): void {
-  const w = window.innerWidth;
-  const h = window.innerHeight;
-  ctx.fillStyle = "#05060c";
-  ctx.fillRect(0, 0, w, h);
-  for (const s of stars) {
-    s.y += dt * 0.02 * s.z;
-    if (s.y > 1) s.y = 0;
-    ctx.fillStyle = `rgba(255,255,255,${0.25 + s.z * 0.6})`;
-    ctx.fillRect(s.x * w, s.y * h, 1.4, 1.4);
-  }
-}
-
 function loop(now: number): void {
   const dt = Math.min(0.033, (now - last) / 1000);
   last = now;
+  if (!gl || !menu) {
+    requestAnimationFrame(loop);
+    return;
+  }
   const sample = input.sample();
   if (sample.mute) {
     save = { ...save, muted: !save.muted };
@@ -261,7 +278,7 @@ function loop(now: number): void {
   const w = window.innerWidth;
   const h = window.innerHeight;
 
-  if (screen === "ground" && ground) {
+  if (screen === "ground" && ground && groundView) {
     if (net.role === "guest") {
       net.send({ type: "input", input: sample });
       ground.followCam(dt);
@@ -269,7 +286,8 @@ function loop(now: number): void {
       ground.update(dt, sample, w, h);
       if (net.role === "host") net.send({ type: "snap", ground: ground.snapshot() });
     }
-    ground.draw(ctx, w, h);
+    groundView.sync(ground, dt);
+    gl.render(groundView.scene, groundView.camera);
     hudAcc += dt;
     if (hudAcc > 0.12) {
       hudAcc = 0;
@@ -278,9 +296,11 @@ function loop(now: number): void {
     }
     if (ground.won) finishAct(true);
     if (ground.lost) finishAct(false);
-  } else if (screen === "trench" && trench) {
+  } else if (screen === "trench" && trench && trenchView) {
     trench.update(dt, sample);
-    trench.draw(ctx, w, h);
+    trenchView.sync(trench, dt);
+    gl.render(trenchView.scene, trenchView.camera);
+    trenchView.drawRadar(trench);
     hudAcc += dt;
     if (hudAcc > 0.1) {
       hudAcc = 0;
@@ -290,16 +310,17 @@ function loop(now: number): void {
     if (trench.won) finishAct(true);
     if (trench.lost) finishAct(false);
   } else {
-    drawMenuBackdrop(dt);
+    menu.update(dt);
+    gl.render(menu.scene, menu.camera);
   }
   requestAnimationFrame(loop);
 }
 
 const bootAct = Number(new URLSearchParams(location.search).get("act") ?? "");
-if (bootAct === 1 || bootAct === 2 || bootAct === 3) {
+if (webglOk && (bootAct === 1 || bootAct === 2 || bootAct === 3)) {
   campaign = false;
   startAct(bootAct);
-} else {
+} else if (webglOk) {
   paintUi();
 }
 requestAnimationFrame(loop);
