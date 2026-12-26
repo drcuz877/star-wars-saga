@@ -55,13 +55,13 @@ button:hover:not(:disabled) { filter: brightness(1.08); }
   margin-top: 18px; display: grid; gap: 12px;
   grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
   overflow: auto; padding-bottom: 12px; flex: 1; min-height: 0;
-  align-content: start;
+  align-content: start; grid-auto-rows: max-content;
 }
-.card { min-width: 0; }
+.card { min-width: 0; height: auto; }
 .card {
   border: 1px solid rgba(255,255,255,0.12); border-radius: 14px; padding: 14px;
   background: linear-gradient(180deg, rgba(18,24,42,0.92), rgba(8,10,18,0.92));
-  min-height: 150px; display: flex; flex-direction: column; gap: 6px;
+  min-height: min-content; height: auto; display: flex; flex-direction: column; gap: 6px;
 }
 .card.playable { border-color: rgba(245, 215, 110, 0.7); box-shadow: 0 0 24px rgba(245, 215, 110, 0.12); cursor: pointer; }
 .card.soon { opacity: 0.78; }
