@@ -295,7 +295,13 @@ function loop(now: number): void {
   requestAnimationFrame(loop);
 }
 
-paintUi();
+const bootAct = Number(new URLSearchParams(location.search).get("act") ?? "");
+if (bootAct === 1 || bootAct === 2 || bootAct === 3) {
+  campaign = false;
+  startAct(bootAct);
+} else {
+  paintUi();
+}
 requestAnimationFrame(loop);
 
 window.addEventListener("pointerdown", () => audio.unlock(), { once: true });

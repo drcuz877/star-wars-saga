@@ -36,7 +36,7 @@ html, body, #app { margin: 0; width: 100%; height: 100%; overflow: hidden; backg
 .brand h1 { margin: 8px 0 0; font-size: clamp(28px, 7vw, 64px); letter-spacing: 0.18em; }
 .brand p { margin: 8px 0 0; color: var(--cyan); letter-spacing: 0.22em; font-size: 12px; }
 
-.menu-row, .hub-actions, .lobby-actions { display: flex; gap: 10px; justify-content: center; flex-wrap: wrap; margin-top: 18px; }
+.menu-row, .hub-actions, .lobby-actions { display: flex; gap: 10px; justify-content: center; align-items: center; flex-wrap: wrap; margin-top: 18px; width: 100%; }
 
 button, .btn {
   appearance: none; border: 1px solid var(--line); background: rgba(10, 18, 34, 0.9);
@@ -48,13 +48,16 @@ button.ghost { background: transparent; }
 button:disabled { opacity: 0.45; cursor: not-allowed; }
 button:hover:not(:disabled) { filter: brightness(1.08); }
 
-.mute-btn { position: absolute; top: max(12px, env(safe-area-inset-top)); right: 12px; z-index: 5; pointer-events: auto; }
+.mute-btn { position: absolute; top: max(12px, env(safe-area-inset-top)); right: 12px; z-index: 8; pointer-events: auto; }
+.screen .mute-btn { position: static; align-self: flex-end; margin-bottom: 4px; }
 
 .episode-grid {
   margin-top: 18px; display: grid; gap: 12px;
   grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
-  overflow: auto; padding-bottom: 12px;
+  overflow: auto; padding-bottom: 12px; flex: 1; min-height: 0;
+  align-content: start;
 }
+.card { min-width: 0; }
 .card {
   border: 1px solid rgba(255,255,255,0.12); border-radius: 14px; padding: 14px;
   background: linear-gradient(180deg, rgba(18,24,42,0.92), rgba(8,10,18,0.92));
@@ -78,7 +81,8 @@ button:hover:not(:disabled) { filter: brightness(1.08); }
 .pick .dot { width: 42px; height: 42px; border-radius: 50%; margin: 0 auto 6px; display: grid; place-items: center; font-weight: 800; color: #081018; }
 
 .hud { position: absolute; inset: 0; pointer-events: none; }
-.hud-top { position: absolute; top: max(8px, env(safe-area-inset-top)); left: 8px; right: 8px; display: flex; justify-content: space-between; gap: 8px; align-items: flex-start; }
+.hud-top { position: absolute; top: max(8px, env(safe-area-inset-top)); left: 8px; right: 88px; display: flex; justify-content: space-between; gap: 8px; align-items: flex-start; }
+.hud .mute-btn, .trench-hud .mute-btn { top: max(8px, env(safe-area-inset-top)); right: 8px; }
 .portraits { display: flex; gap: 8px; pointer-events: auto; }
 .portrait {
   width: 58px; text-align: center; cursor: pointer;
@@ -131,7 +135,7 @@ button:hover:not(:disabled) { filter: brightness(1.08); }
 .trench-hud .tc { position: absolute; top: 10px; left: 50%; transform: translateX(-50%); width: min(420px, 70vw); }
 .compass { height: 18px; border: 1px solid rgba(255,191,74,0.5); position: relative; overflow: hidden; }
 .compass i { position: absolute; top: 0; width: 2px; height: 100%; background: var(--amber); }
-.trench-hud .tr { position: absolute; top: 12px; right: 12px; text-align: right; font-size: 12px; }
+.trench-hud .tr { position: absolute; top: 52px; right: 12px; text-align: right; font-size: 12px; }
 .trench-hud .ml { position: absolute; top: 28%; left: 12px; font-size: 12px; }
 .shields { display: flex; gap: 3px; margin-top: 6px; }
 .shields b { width: 10px; height: 16px; background: #16324d; display: block; }
@@ -172,10 +176,11 @@ input.code {
 }
 
 .help { color: var(--muted); text-align: center; font-size: 13px; max-width: 640px; margin: 10px auto 0; }
+.lobby-actions .help { margin: 0; max-width: none; }
 .disclaimer { position: absolute; bottom: 8px; left: 0; right: 0; text-align: center; color: #6d7690; font-size: 11px; }
 
 @media (pointer: coarse), (max-width: 900px) {
-  .stick, .touch-actions { display: block; }
+  .stick { display: block; }
   .abilities { right: 8px; bottom: max(18px, env(safe-area-inset-bottom)); grid-template-columns: repeat(2, 68px); }
   .ability { height: 68px; }
   .touch-actions {
@@ -185,12 +190,18 @@ input.code {
   .touch-btn { min-width: 74px; }
   .portrait { width: 50px; }
   .portrait .face { width: 42px; height: 42px; }
+  .hud-top { right: 78px; }
 }
 
 @media (orientation: portrait) and (max-width: 700px) {
-  .hud-top { flex-wrap: wrap; }
-  .banner { order: -1; width: 100%; }
-  .abilities { bottom: 150px; }
-  .touch-actions { right: 12px; bottom: 150px; }
-  .stick { bottom: 18px; }
+  .hud-top { flex-wrap: wrap; right: 8px; top: 52px; }
+  .banner { order: -1; width: 100%; padding-right: 0; }
+  .chip { order: 3; }
+  .abilities { right: 8px; bottom: 148px; }
+  .touch-actions { right: 156px; bottom: 156px; }
+  .stick { left: 12px; bottom: 18px; }
+  .trench-hud .tl, .trench-hud .tr { top: 52px; }
+  .trench-hud .br { right: 12px; bottom: 168px; }
+  .trench-hud .mr { top: 22%; }
+  .trench-hud .touch-actions { right: 12px; bottom: 78px; }
 }

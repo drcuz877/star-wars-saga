@@ -245,33 +245,23 @@ export class TrenchRun {
       ctx.fillRect(sx, sy, 1.5, 1.5);
     }
 
-    const vx = w / 2;
-    const vy = h * 0.38;
+    const vx = w / 2 - this.x * 18;
+    const vy = h * 0.34 - this.y * 10;
     const project = (x: number, y: number, z: number) => {
-      const f = 180 / (z + 8);
-      return { x: vx + (x - this.x) * 70 * f, y: vy + (y - this.y) * 50 * f, s: f };
+      const f = 1 / (z * 0.035 + 0.55);
+      return { x: vx + (x - this.x) * w * 0.16 * f, y: vy + (y - this.y) * h * 0.16 * f, s: f };
     };
 
-    // trench walls and floor
-    for (let z = 160; z > 4; z -= 6) {
-      const zz = z - ((this.time * this.speed * 8) % 6);
-      const l1 = project(-3.6, 1.6, zz);
-      const r1 = project(3.6, 1.6, zz);
-      const l2 = project(-3.6, -1.8, zz);
-      const r2 = project(3.6, -1.8, zz);
-      ctx.strokeStyle = `rgba(120,140,160,${clamp(1.2 - zz / 160, 0.08, 0.55)})`;
-      ctx.beginPath();
-      ctx.moveTo(l1.x, l1.y);
-      ctx.lineTo(l2.x, l2.y);
-      ctx.lineTo(r2.x, r2.y);
-      ctx.lineTo(r1.x, r1.y);
-      ctx.stroke();
-    }
-    ctx.fillStyle = "#2a313c";
-    const fl = project(-3.6, 1.6, 8);
-    const fr = project(3.6, 1.6, 8);
-    const nl = project(-3.6, 1.6, 160);
-    const nr = project(3.6, 1.6, 160);
+    const near = 6;
+    const far = 150;
+    const fl = project(-3.8, 1.7, near);
+    const fr = project(3.8, 1.7, near);
+    const nl = project(-3.8, 1.7, far);
+    const nr = project(3.8, 1.7, far);
+    const vl = project(-3.8, -1.9, far);
+    const vr = project(3.8, -1.9, far);
+
+    ctx.fillStyle = "#2b323c";
     ctx.beginPath();
     ctx.moveTo(fl.x, fl.y);
     ctx.lineTo(fr.x, fr.y);
@@ -280,31 +270,71 @@ export class TrenchRun {
     ctx.closePath();
     ctx.fill();
 
-    const port = project(0, 0.2, Math.max(12, this.distance / 140));
-    ctx.strokeStyle = this.locked ? "#ff5a4a" : "#ffbf4a";
+    ctx.fillStyle = "#3d4654";
     ctx.beginPath();
-    ctx.arc(port.x, port.y, 10 + (this.locked ? 4 : 0), 0, Math.PI * 2);
+    ctx.moveTo(0, h * 0.42);
+    ctx.lineTo(vl.x, vl.y);
+    ctx.lineTo(nl.x, nl.y);
+    ctx.lineTo(fl.x, Math.max(fl.y, h));
+    ctx.lineTo(0, h);
+    ctx.closePath();
+    ctx.fill();
+    ctx.beginPath();
+    ctx.moveTo(w, h * 0.42);
+    ctx.lineTo(vr.x, vr.y);
+    ctx.lineTo(nr.x, nr.y);
+    ctx.lineTo(fr.x, Math.max(fr.y, h));
+    ctx.lineTo(w, h);
+    ctx.closePath();
+    ctx.fill();
+
+    for (let z = far; z > near; z -= 8) {
+      const zz = z - ((this.time * this.speed * 6) % 8);
+      const a = project(-3.8, 1.7, zz);
+      const b = project(3.8, 1.7, zz);
+      const c = project(-3.8, -1.9, zz);
+      const d = project(3.8, -1.9, zz);
+      ctx.strokeStyle = `rgba(170,186,204,${clamp(0.55 - zz / 280, 0.08, 0.4)})`;
+      ctx.beginPath();
+      ctx.moveTo(c.x, c.y);
+      ctx.lineTo(a.x, a.y);
+      ctx.lineTo(b.x, b.y);
+      ctx.lineTo(d.x, d.y);
+      ctx.stroke();
+    }
+
+    const portZ = Math.max(18, Math.min(120, this.distance / 160));
+    const port = project(0, 0.35, portZ);
+    ctx.fillStyle = "#1a1f28";
+    ctx.beginPath();
+    ctx.arc(port.x, port.y, 8 + port.s * 10, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.strokeStyle = this.locked ? "#ff5a4a" : "#ffbf4a";
     ctx.stroke();
 
     const sorted = [...this.foes].sort((a, b) => b.z - a.z);
-    for (const f of sorted) {
-      const p = project(f.x, f.y, f.z);
-      if (f.kind === "turret") {
-        ctx.fillStyle = "#3a4554";
-        ctx.fillRect(p.x - 8 * p.s * 8, p.y - 6 * p.s * 8, 16 * p.s * 8, 10 * p.s * 8);
+    for (const foe of sorted) {
+      const p = project(foe.x, foe.y, foe.z);
+      const sc = Math.max(0.28, Math.min(1.6, foe.kind === "turret" ? p.s * 10 : p.s * 14));
+      if (foe.kind === "turret") {
+        ctx.fillStyle = "#4a5564";
+        ctx.fillRect(p.x - 10 * sc, p.y - 6 * sc, 20 * sc, 12 * sc);
         ctx.fillStyle = "#39ff7a";
-        ctx.fillRect(p.x - 2, p.y - 2, 4, 4);
+        ctx.shadowColor = "#39ff7a";
+        ctx.shadowBlur = 8;
+        ctx.fillRect(p.x - 2 * sc, p.y - 2 * sc, 4 * sc, 4 * sc);
+        ctx.shadowBlur = 0;
       } else {
-        ctx.fillStyle = f.kind === "vader" ? "#1a1d24" : "#9aa3b2";
+        ctx.fillStyle = foe.kind === "vader" ? "#151820" : "#b7c0ce";
         ctx.beginPath();
-        ctx.moveTo(p.x, p.y - 10 * p.s * 10);
-        ctx.lineTo(p.x + 14 * p.s * 10, p.y);
-        ctx.lineTo(p.x, p.y + 8 * p.s * 10);
-        ctx.lineTo(p.x - 14 * p.s * 10, p.y);
+        ctx.moveTo(p.x, p.y - 8 * sc);
+        ctx.lineTo(p.x + 12 * sc, p.y);
+        ctx.lineTo(p.x, p.y + 6 * sc);
+        ctx.lineTo(p.x - 12 * sc, p.y);
         ctx.closePath();
         ctx.fill();
-        ctx.fillStyle = "#2b313c";
-        ctx.fillRect(p.x - 3, p.y - 4, 6, 8);
+        ctx.fillStyle = foe.kind === "vader" ? "#3a1014" : "#2b313c";
+        ctx.fillRect(p.x - 2 * sc, p.y - 3 * sc, 4 * sc, 7 * sc);
       }
     }
 
@@ -314,7 +344,7 @@ export class TrenchRun {
       ctx.shadowColor = ctx.fillStyle;
       ctx.shadowBlur = 10;
       ctx.beginPath();
-      ctx.arc(p.x, p.y, b.torpedo ? 5 : 3, 0, Math.PI * 2);
+      ctx.arc(p.x, p.y, b.torpedo ? 6 : 3.5, 0, Math.PI * 2);
       ctx.fill();
       ctx.shadowBlur = 0;
     }
@@ -329,6 +359,30 @@ export class TrenchRun {
       this.drawXwing(ctx, w / 2 + wing.x * 40, h * 0.78 + wing.y * 20, 0.72);
     }
     this.drawXwing(ctx, w / 2 + this.vx * 2, h * 0.82, 1);
+    this.drawRadar(ctx, w, h);
+  }
+
+  private drawRadar(ctx: CanvasRenderingContext2D, _w: number, h: number): void {
+    const cx = 58;
+    const cy = h - 64;
+    ctx.save();
+    ctx.beginPath();
+    ctx.arc(cx, cy, 42, 0, Math.PI * 2);
+    ctx.clip();
+    ctx.fillStyle = "#5dff8a";
+    ctx.beginPath();
+    ctx.moveTo(cx, cy - 6);
+    ctx.lineTo(cx + 5, cy + 5);
+    ctx.lineTo(cx - 5, cy + 5);
+    ctx.closePath();
+    ctx.fill();
+    for (const foe of this.foes) {
+      const rx = cx + (foe.x - this.x) * 8;
+      const ry = cy - foe.z * 0.22;
+      ctx.fillStyle = "#ffbf4a";
+      ctx.fillRect(rx, ry, 3, 3);
+    }
+    ctx.restore();
   }
 
   private drawXwing(ctx: CanvasRenderingContext2D, x: number, y: number, scale: number): void {

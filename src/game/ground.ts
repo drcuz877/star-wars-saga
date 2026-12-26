@@ -122,8 +122,11 @@ export class GroundMission {
       this.map = Array.from({ length: this.h }, (_, y) =>
         Array.from({ length: this.w }, (_, x) => (x === 0 || y === 0 || x === this.w - 1 || y === this.h - 1 ? 1 : 0)),
       );
-      for (let i = 0; i < 18; i++) this.map[4 + (i % 8)]![6 + ((i * 3) % 20)] = 2;
-      for (let y = 8; y < 16; y++) for (let x = 3; x < 9; x++) this.map[y]![x] = 2;
+      for (let x = 4; x < 14; x++) {
+        this.map[4]![x] = 2;
+        this.map[21]![x] = 2;
+      }
+      for (let y = 7; y < 12; y++) this.map[y]![5] = 2;
       this.map[3]![18] = 3;
       this.terminals.push({ x: 18, y: 3, progress: 0, done: false, label: "TRACTOR BEAM" });
       this.map[12]![this.w - 2] = 4;
@@ -857,6 +860,7 @@ export class GroundMission {
       this.drawLabel(ctx, this.w - 4.5, 6.2, "AA-23 AUTHORIZED PERSONNEL ONLY", ox, oy, "#f5d76e");
     } else {
       this.drawLabel(ctx, 16, 2.2, "HANGAR BAY 327", ox, oy, "#d7dde8");
+      this.drawFreighter(ctx, ox, oy);
     }
 
     const drawables: { z: number; draw: () => void }[] = [];
@@ -943,10 +947,16 @@ export class GroundMission {
     const floor = t === 5 ? "#1a2420" : (x + y) % 2 === 0 ? "#2a3344" : "#242c3b";
     iso(floor, "rgba(255,255,255,0.04)");
     if (t === 2) {
-      ctx.fillStyle = "#5b6578";
-      ctx.fillRect(sx - 10, sy + 2, 20, 14);
-      ctx.strokeStyle = "#8b95a8";
-      ctx.strokeRect(sx - 10, sy + 2, 20, 14);
+      ctx.fillStyle = "#6a7386";
+      ctx.beginPath();
+      ctx.moveTo(sx, sy - 8);
+      ctx.lineTo(sx + 12, sy + 2);
+      ctx.lineTo(sx, sy + 12);
+      ctx.lineTo(sx - 12, sy + 2);
+      ctx.closePath();
+      ctx.fill();
+      ctx.strokeStyle = "#c5cede";
+      ctx.stroke();
     }
     if (t === 3) {
       const term = this.terminals.find((tm) => tm.x === x && tm.y === y);
@@ -965,6 +975,25 @@ export class GroundMission {
     }
   }
 
+  private drawFreighter(ctx: CanvasRenderingContext2D, ox: number, oy: number): void {
+    const p = this.toScreen(8.5, 16.5, this.camX, this.camY);
+    const x = p.x + ox;
+    const y = p.y + oy;
+    ctx.save();
+    ctx.translate(x, y);
+    ctx.fillStyle = "#8b93a3";
+    ctx.beginPath();
+    ctx.ellipse(0, 0, 54, 22, -0.4, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = "#c5cede";
+    ctx.beginPath();
+    ctx.ellipse(18, -8, 16, 10, -0.4, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = "#3a4252";
+    ctx.fillRect(-8, -4, 18, 8);
+    ctx.restore();
+  }
+
   private drawLabel(ctx: CanvasRenderingContext2D, x: number, y: number, text: string, ox: number, oy: number, color: string): void {
     const p = this.toScreen(x, y, this.camX, this.camY);
     ctx.fillStyle = color;
@@ -977,6 +1006,10 @@ export class GroundMission {
     const p = this.toScreen(a.x, a.y, this.camX, this.camY);
     const x = p.x + ox;
     const y = p.y + oy;
+    ctx.save();
+    ctx.translate(x, y);
+    ctx.scale(1.25, 1.25);
+    ctx.translate(-x, -y);
     ctx.fillStyle = "rgba(0,0,0,0.35)";
     ctx.beginPath();
     ctx.ellipse(x, y + 8, 12, 5, 0, 0, Math.PI * 2);
@@ -1000,6 +1033,7 @@ export class GroundMission {
       ctx.fillStyle = a.team === "empire" ? "#ff5a5a" : "#5dffb0";
       ctx.fillRect(x - 12, y - 28, 24 * (a.hp / a.maxHp), 3);
     }
+    ctx.restore();
   }
 
   private drawHero(ctx: CanvasRenderingContext2D, x: number, y: number, id: CharacterId, a: Actor): void {
