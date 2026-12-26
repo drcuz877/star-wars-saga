@@ -136,6 +136,21 @@ button:hover:not(:disabled) { filter: brightness(1.08); }
 .hud .portraits, .hud .banner, .hud .chip, .hud .diff-badge { background: rgba(6, 10, 20, 0.55); border-radius: 12px; padding: 4px 6px; }
 .hud .mute-btn, .trench-hud .mute-btn { top: max(8px, env(safe-area-inset-top)); right: 8px; }
 .hud .view-btn, .trench-hud .view-btn { top: max(8px, env(safe-area-inset-top)); right: 96px; }
+.menu-btn {
+  position: absolute; top: max(8px, env(safe-area-inset-top)); right: 168px; z-index: 8;
+  min-height: 36px; padding: 6px 10px; font-size: 12px; letter-spacing: 0.04em; pointer-events: auto;
+}
+.hud-top { right: 236px; }
+.pause-modal {
+  position: absolute; inset: 0; z-index: 20; display: grid; place-items: center;
+  background: rgba(4, 6, 12, 0.62); pointer-events: auto;
+}
+.pause-card {
+  width: min(320px, calc(100vw - 32px)); display: flex; flex-direction: column; gap: 10px;
+  padding: 18px; border-radius: 14px; border: 1px solid var(--line); background: rgba(8, 12, 22, 0.96);
+}
+.pause-card h2 { margin: 0 0 4px; text-align: center; letter-spacing: 0.16em; color: var(--gold); }
+.build-badge { text-align: center; color: var(--muted); font-size: 12px; letter-spacing: 0.14em; margin: 8px 0 0; }
 .portraits { display: flex; gap: 8px; pointer-events: auto; }
 .portrait {
   width: 58px; text-align: center; cursor: pointer;
@@ -304,7 +319,9 @@ input.code {
   .disclaimer { display: none; }
   .difficulty-row { margin-top: 8px; }
   .diff-pill { min-width: 96px; padding: 8px 10px; }
-  .hud-top { top: 6px; right: 168px; }
+  .hud-top { top: 6px; right: 236px; }
+  .menu-btn { right: 156px; min-height: 32px; padding: 4px 8px; }
+  .hud .view-btn, .trench-hud .view-btn { right: 88px; }
   .hud .diff-badge { font-size: 9px; padding: 4px 7px; }
   .objective-banner { top: 42px; max-width: min(420px, 52vw); font-size: 12px; padding: 6px 10px; }
   .hud-top .diff-badge { font-size: 9px; padding: 4px 8px; }
@@ -320,6 +337,7 @@ input.code {
 
 @media (orientation: portrait) and (max-width: 700px) {
   .hud-top { flex-wrap: wrap; right: 8px; top: 52px; }
+  .menu-btn { right: 148px; }
   .objective-banner { top: max(108px, calc(env(safe-area-inset-top) + 96px)); }
   .trench-diff { top: max(78px, calc(env(safe-area-inset-top) + 70px)); }
   .banner { order: -1; width: 100%; padding-right: 0; }

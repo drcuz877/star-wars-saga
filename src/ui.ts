@@ -51,7 +51,7 @@ export function renderTitle(muted: boolean): string {
         <h1>STAR WARS<br/>SAGA</h1>
         <p>EPISODES I – IX</p>
       </div>
-      <p class="help">Play Episode IV or Episode V. Solo works offline. Host a 4-character room for co-op.</p>
+      <p class="help">Play Episode IV or Episode V. Solo works offline. Host a 3-player room for co-op.</p>
       <div class="menu-row">
         <button class="primary" data-action="hub">SAGA SELECT</button>
         <button data-action="mp">MULTIPLAYER CO-OP</button>
@@ -138,6 +138,7 @@ export function renderMp(error: string): string {
     <section class="screen">
       <div class="brand"><p>CO-OP</p><h1>3-PLAYER ROOM</h1></div>
       <p class="help">Host a room and share the code. Up to two friends can join, pick a hero, and play together.</p>
+      <p class="build-badge">v3.2</p>
       <div class="menu-row">
         <button class="primary" data-action="host">HOST ROOM</button>
       </div>
@@ -199,6 +200,7 @@ export function renderGroundHud(hud: GroundHud, muted: boolean): string {
     <div class="hud">
       <button class="mute-btn" data-action="mute">${muted ? "MUTED" : "SOUND"}</button>
       <button class="view-btn" data-action="reset-view">View</button>
+      <button class="menu-btn" data-action="game-menu">MENU</button>
       <div class="enemy-hp-layer" data-hp-layer></div>
       <div class="hud-top">
         <div class="portraits">${portraits}</div>
@@ -297,6 +299,7 @@ export function renderTrenchHud(hud: TrenchHud, muted: boolean): string {
     <div class="trench-hud">
       <button class="mute-btn" data-action="mute">${muted ? "MUTED" : "SOUND"}</button>
       <button class="view-btn" data-action="reset-view">View</button>
+      <button class="menu-btn" data-action="game-menu">MENU</button>
       <div class="enemy-hp-layer" data-hp-layer></div>
       <div class="tl">MISSION: ${hud.mode === "hoth" ? "SNOWSPEEDER" : "TRENCH RUN"}<br/>${escapeHtml(hud.sectorLabel)}</div>
       <div class="diff-badge trench-diff">${escapeHtml(hud.difficulty)}</div>
@@ -400,6 +403,17 @@ export function patchTrenchHud(root: HTMLElement, hud: TrenchHud, muted: boolean
     else host.insertAdjacentHTML("beforeend", `<div class="overlay-msg">${escapeHtml(hud.message)}</div>`);
   } else if (overlay) overlay.remove();
   return true;
+}
+
+export function renderPauseMenu(): string {
+  return `<div class="pause-modal" data-pause>
+    <div class="pause-card">
+      <h2>PAUSED</h2>
+      <button class="primary" data-action="resume">RESUME</button>
+      <button data-action="restart-act">RESTART ACT</button>
+      <button data-action="quit-hub">RETURN TO SAGA SELECT</button>
+    </div>
+  </div>`;
 }
 
 export function renderResult(title: string, body: string, nextLabel: string, nextAction: string): string {

@@ -19,6 +19,7 @@ import {
   renderHub,
   renderLobby,
   renderMp,
+  renderPauseMenu,
   renderResult,
   renderTitle,
   renderTrenchHud,
@@ -51,6 +52,8 @@ let resultTitle = "";
 let resultBody = "";
 let resultNext = "CONTINUE";
 let resultAction = "next-act";
+let menuOpen = false;
+let lastRelayInput = 0;
 
 const webglOk = hasWebGL();
 const gl = webglOk ? new GLHost(canvas) : null;
@@ -106,6 +109,7 @@ function paintUi(): void {
   else if (screen === "ground" && ground) ui.innerHTML = renderGroundHud(ground.hud(), save.muted);
   else if (screen === "trench" && trench) ui.innerHTML = renderTrenchHud(trench.hud(), save.muted);
   else if (screen === "result") ui.innerHTML = renderResult(resultTitle, resultBody, resultNext, resultAction);
+  if (menuOpen && (screen === "ground" || screen === "trench")) ui.insertAdjacentHTML("beforeend", renderPauseMenu());
   input.bindTouchUi(ui);
 }
 
@@ -117,6 +121,31 @@ ui.addEventListener("click", (e) => {
   const action = t.dataset.action;
   if (action === "reset-view") {
     resetView();
+    return;
+  }
+  if (action === "game-menu") {
+    menuOpen = true;
+    paintUi();
+    return;
+  }
+  if (action === "resume") {
+    menuOpen = false;
+    paintUi();
+    return;
+  }
+  if (action === "restart-act") {
+    menuOpen = false;
+    startAct(act);
+    return;
+  }
+  if (action === "quit-hub") {
+    menuOpen = false;
+    audio.stopHum();
+    ground = null;
+    trench = null;
+    disposeViews();
+    net.disconnect();
+    show("hub");
     return;
   }
   if (action === "difficulty") {
@@ -393,6 +422,18 @@ function loop(now: number): void {
     requestAnimationFrame(loop);
     return;
   }
+  if (menuOpen && (screen === "ground" || screen === "trench") && net.role === "solo") {
+    if (screen === "ground" && ground && groundView) {
+      groundView.sync(ground, 0);
+      gl.render(groundView.scene, groundView.camera);
+    } else if (screen === "trench" && trench && trenchView) {
+      trenchView.sync(trench, 0);
+      gl.render(trenchView.scene, trenchView.camera);
+    }
+    requestAnimationFrame(loop);
+    return;
+  }
+
   const sample = input.sample();
   if (sample.mute) {
     save = { ...save, muted: !save.muted };
@@ -405,7 +446,11 @@ function loop(now: number): void {
 
   if (screen === "ground" && ground && groundView) {
     if (net.role === "guest") {
-      net.send({ type: "input", input: sample });
+      const nowMs = performance.now();
+      if (nowMs - lastRelayInput > 40) {
+        lastRelayInput = nowMs;
+        net.send({ type: "input", input: sample });
+      }
       ground.localHero = net.localSlot();
       ground.followCam(dt);
       if (ground.speederLaunch) startSpeeder();
@@ -431,6 +476,7 @@ function loop(now: number): void {
     if (hudAcc > 0.12) {
       hudAcc = 0;
       if (!patchGroundHud(ui, ground.hud(), save.muted)) ui.innerHTML = renderGroundHud(ground.hud(), save.muted);
+      if (menuOpen && !ui.querySelector("[data-pause]")) ui.insertAdjacentHTML("beforeend", renderPauseMenu());
       input.bindTouchUi(ui);
     }
     if (ground.speederLaunch) startSpeeder();
@@ -438,7 +484,11 @@ function loop(now: number): void {
     else if (ground.lost) finishAct(false);
   } else if (screen === "trench" && trench && trenchView) {
     if (net.role === "guest") {
-      net.send({ type: "input", input: sample });
+      const nowMs = performance.now();
+      if (nowMs - lastRelayInput > 40) {
+        lastRelayInput = nowMs;
+        net.send({ type: "input", input: sample });
+      }
     } else {
       trench.update(dt, sample);
       if (net.role === "host") net.send({ type: "snap", trench: trench.snapshot() });
@@ -450,6 +500,7 @@ function loop(now: number): void {
     if (hudAcc > 0.1) {
       hudAcc = 0;
       if (!patchTrenchHud(ui, trench.hud(), save.muted)) ui.innerHTML = renderTrenchHud(trench.hud(), save.muted);
+      if (menuOpen && !ui.querySelector("[data-pause]")) ui.insertAdjacentHTML("beforeend", renderPauseMenu());
       input.bindTouchUi(ui);
     }
     trenchView.drawRadar(trench);
@@ -475,6 +526,13 @@ if (webglOk && (bootAct === 1 || bootAct === 2 || bootAct === 3)) {
 requestAnimationFrame(loop);
 
 window.addEventListener("pointerdown", () => audio.unlock(), { once: true });
+window.addEventListener("keydown", (e) => {
+  if (e.code !== "Escape") return;
+  if (screen !== "ground" && screen !== "trench") return;
+  e.preventDefault();
+  menuOpen = !menuOpen;
+  paintUi();
+});
 
 if (bootParams.get("debug") === "1") {
   (window as unknown as { __saga: unknown }).__saga = {

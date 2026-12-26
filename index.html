@@ -8,7 +8,7 @@
     <meta name="mobile-web-app-capable" content="yes" />
     <meta
       http-equiv="Content-Security-Policy"
-      content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self' ws: wss: https://0.peerjs.com wss://0.peerjs.com https://*.peerjs.com wss://*.peerjs.com; font-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'"
+      content="default-src 'self'; script-src 'self'; worker-src 'self' blob:; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self' ws: wss: https://0.peerjs.com wss://0.peerjs.com https://*.peerjs.com wss://*.peerjs.com wss://broker.emqx.io:8084 wss://test.mosquitto.org:8081; font-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'"
     />
     <title>Star Wars Saga</title>
     <link rel="icon" href="./favicon.svg" type="image/svg+xml" />

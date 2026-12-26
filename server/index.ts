@@ -18,9 +18,10 @@ const PLAYER_ID = /^[A-Za-z0-9_-]{8,64}$/;
 const CSP = [
   "default-src 'self'",
   "script-src 'self'",
+  "worker-src 'self' blob:",
   "style-src 'self' 'unsafe-inline'",
   "img-src 'self' data:",
-  "connect-src 'self' ws: wss: https://0.peerjs.com wss://0.peerjs.com https://*.peerjs.com wss://*.peerjs.com",
+  "connect-src 'self' ws: wss: https://0.peerjs.com wss://0.peerjs.com https://*.peerjs.com wss://*.peerjs.com wss://broker.emqx.io:8084 wss://test.mosquitto.org:8081",
   "font-src 'self'",
   "object-src 'none'",
   "base-uri 'self'",

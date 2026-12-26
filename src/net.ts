@@ -1,8 +1,9 @@
+import mqtt, { type MqttClient } from "mqtt";
 import { Peer, type DataConnection } from "peerjs";
 import type { InputState } from "./input";
 
 export type NetRole = "solo" | "host" | "guest";
-export type NetTransport = "none" | "ws" | "poll" | "peer";
+export type NetTransport = "none" | "ws" | "poll" | "peer" | "relay";
 
 export interface LobbyPlayer {
   id?: string;
@@ -54,9 +55,11 @@ const PEER_OPTIONS = {
   },
 };
 
-function prefersPeer(): boolean {
-  return location.hostname.endsWith("github.io");
+function prefersRelay(): boolean {
+  return location.hostname.endsWith("github.io") || new URLSearchParams(location.search).get("relay") === "1";
 }
+
+const RELAY_BROKERS = ["wss://broker.emqx.io:8084/mqtt", "wss://test.mosquitto.org:8081"];
 
 export class NetClient {
   role: NetRole = "solo";
@@ -79,6 +82,9 @@ export class NetClient {
   episodeId = "ep4";
   private guestName = "Rebel Pilot";
   private peerPlayers: LobbyPlayer[] = [];
+  private mqtt: MqttClient | null = null;
+  private relayCode = "";
+  private relayWait: ((room: RoomSnapshot | null) => void) | null = null;
 
   on(handler: Handler): () => void {
     this.handlers.add(handler);
@@ -109,9 +115,10 @@ export class NetClient {
   }
 
   async connect(): Promise<boolean> {
+    if (this.transport === "relay" && this.mqtt?.connected) return true;
     if (this.transport === "peer" && this.connected) return true;
     if (this.ws && this.ws.readyState === WebSocket.OPEN) return true;
-    if (prefersPeer()) return this.startPeer();
+    if (prefersRelay()) return this.startRelay();
     const proto = location.protocol === "https:" ? "wss" : "ws";
     const url = `${proto}://${location.host}/ws`;
     try {
@@ -193,6 +200,15 @@ export class NetClient {
   }
 
   send(msg: Record<string, unknown>): void {
+    if (this.transport === "relay") {
+      if (this.role === "host") {
+        if (msg.type === "pick" || msg.type === "start") this.handleHostMessage(msg, "host");
+        if (msg.type === "snap" || msg.type === "start") this.publishRelay("out", msg);
+      } else {
+        this.publishRelay("in", msg);
+      }
+      return;
+    }
     if (this.transport === "peer") {
       this.sendPeer(msg);
       return;
@@ -243,6 +259,7 @@ export class NetClient {
     }
     this.role = "host";
     this.hostName = name;
+    if (this.transport === "relay") return this.hostRelayRoom();
     if (this.transport === "peer") return this.hostPeerRoom();
     this.send({ type: "create", name });
     return true;
@@ -257,9 +274,167 @@ export class NetClient {
     this.role = "guest";
     this.guestName = name;
     const clean = cleanRoomCode(code);
+    if (this.transport === "relay") return this.joinRelayRoom(clean);
     if (this.transport === "peer") return this.joinPeerRoom(clean);
     this.send({ type: "join", code: clean, name });
     return true;
+  }
+
+  private startRelay(): Promise<boolean> {
+    this.transport = "relay";
+    this.connected = true;
+    this.lobbyStatus = "Connecting co-op relay…";
+    return Promise.resolve(true);
+  }
+
+  private connectBroker(): Promise<MqttClient> {
+    return new Promise((resolve, reject) => {
+      const tryBroker = (index: number) => {
+        if (index >= RELAY_BROKERS.length) {
+          reject(new Error("relay unavailable"));
+          return;
+        }
+        const client = mqtt.connect(RELAY_BROKERS[index]!, {
+          clientId: `sws-${Math.random().toString(36).slice(2, 10)}`,
+          clean: true,
+          reconnectPeriod: 2000,
+          connectTimeout: 6000,
+        });
+        const timer = window.setTimeout(() => {
+          client.end(true);
+          tryBroker(index + 1);
+        }, 6500);
+        client.on("connect", () => {
+          window.clearTimeout(timer);
+          resolve(client);
+        });
+        client.on("error", () => {
+          window.clearTimeout(timer);
+          client.end(true);
+          tryBroker(index + 1);
+        });
+      };
+      tryBroker(0);
+    });
+  }
+
+  private relayTopic(kind: "in" | "out"): string {
+    return `sws-saga-v4/${this.relayCode}/${kind}`;
+  }
+
+  private publishRelay(kind: "in" | "out", msg: Record<string, unknown>): void {
+    if (!this.mqtt?.connected) return;
+    this.mqtt.publish(this.relayTopic(kind), JSON.stringify({ from: this.playerId, msg }), { qos: 0 });
+  }
+
+  private async hostRelayRoom(): Promise<boolean> {
+    try {
+      this.mqtt = await this.connectBroker();
+    } catch {
+      this.lastError = "Could not reach the co-op relay. Check your connection and try again.";
+      return false;
+    }
+    const code = makeCode();
+    this.relayCode = code;
+    this.playerId = "host";
+    this.peerPlayers = [{ id: "host", name: this.hostName, characterId: "luke", ready: true, host: true, you: true }];
+    this.room = { code, players: this.peerPlayers, started: false, act: 1, episodeId: this.episodeId, freePlay: false };
+    this.lobbyStatus = this.lobbyLine();
+    await new Promise<void>((resolve, reject) => {
+      this.mqtt!.subscribe(this.relayTopic("in"), (err) => (err ? reject(err) : resolve()));
+    });
+    this.mqtt.on("message", (_topic, payload) => this.onRelayMessage(payload));
+    this.emit({ type: "welcome", playerId: "host" });
+    this.emit({ type: "room", room: this.roomView("host") });
+    this.publishRelay("out", { type: "room", room: this.roomView("host") });
+    return true;
+  }
+
+  private async joinRelayRoom(code: string): Promise<boolean> {
+    const clean = cleanRoomCode(code);
+    try {
+      this.mqtt = await this.connectBroker();
+    } catch {
+      this.lastError = "Could not reach the co-op relay. Check your connection and try again.";
+      return false;
+    }
+    this.relayCode = clean;
+    this.playerId = `g-${Math.random().toString(36).slice(2, 10)}`;
+    await new Promise<void>((resolve, reject) => {
+      this.mqtt!.subscribe(this.relayTopic("out"), (err) => (err ? reject(err) : resolve()));
+    });
+    this.mqtt.on("message", (_topic, payload) => this.onRelayMessage(payload));
+    const room = await new Promise<RoomSnapshot | null>((resolve) => {
+      this.relayWait = resolve;
+      this.publishRelay("in", { type: "join", code: clean, name: this.guestName, playerId: this.playerId });
+      window.setTimeout(() => {
+        if (this.relayWait) {
+          this.relayWait = null;
+          resolve(null);
+        }
+      }, 5000);
+    });
+    if (!room) {
+      this.lastError = "Room not found. Check the 4-letter code and try again.";
+      return false;
+    }
+    this.room = room;
+    this.lobbyStatus = `Room online · Players (${room.players.length}/3)`;
+    this.emit({ type: "welcome", playerId: this.playerId });
+    this.emit({ type: "room", room });
+    return true;
+  }
+
+  private onRelayMessage(payload: Uint8Array | string): void {
+    let parsed: { from?: string; msg?: Record<string, unknown> };
+    try {
+      parsed = JSON.parse(String(payload)) as { from?: string; msg?: Record<string, unknown> };
+    } catch {
+      return;
+    }
+    const msg = parsed.msg;
+    const from = String(parsed.from ?? "");
+    if (!msg) return;
+    if (this.role === "host") {
+      if (msg.type === "join") {
+        if (this.peerPlayers.length >= MAX_COOP_PLAYERS && !this.peerPlayers.some((p) => p.id === from)) {
+          this.publishRelay("out", { type: "error", message: "Room is full (max 3 players).", to: from });
+          return;
+        }
+        if (!this.peerPlayers.some((p) => p.id === from)) {
+          this.peerPlayers.push({
+            id: from,
+            name: String(msg.name ?? "Rebel Pilot").slice(0, 24),
+            characterId: "han",
+            ready: true,
+            host: false,
+          });
+        }
+        this.publishRoom();
+        return;
+      }
+      if (msg.type === "ping") {
+        this.publishRelay("out", { type: "room", room: this.roomView(from) });
+        return;
+      }
+      this.handleHostMessage(msg, from);
+      return;
+    }
+    if (msg.to && msg.to !== this.playerId) return;
+    if (msg.type === "room" && msg.room) {
+      const room = msg.room as RoomSnapshot;
+      const mine = {
+        ...room,
+        players: room.players.map((p) => ({ ...p, you: p.id === this.playerId })),
+      };
+      this.room = mine;
+      if (this.relayWait) {
+        const done = this.relayWait;
+        this.relayWait = null;
+        done(mine);
+      }
+    }
+    this.handlePeerData(msg);
   }
 
   private roomView(recipientId: string): RoomSnapshot {
@@ -289,6 +464,7 @@ export class NetClient {
     for (const [id, conn] of this.guestConns.entries()) {
       if (conn.open) conn.send({ type: "room", room: this.roomView(id) });
     }
+    if (this.transport === "relay") this.publishRelay("out", { type: "room", room: hostView });
   }
 
   private async hostPeerRoom(): Promise<boolean> {
@@ -472,6 +648,9 @@ export class NetClient {
     this.hostConn = null;
     for (const conn of this.guestConns.values()) conn.close();
     this.guestConns.clear();
+    this.mqtt?.end(true);
+    this.mqtt = null;
+    this.relayCode = "";
     this.peer?.destroy();
     this.peer = null;
     this.peerPlayers = [];
