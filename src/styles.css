@@ -201,7 +201,8 @@ input.code {
   .touch-actions { right: 156px; bottom: 156px; }
   .stick { left: 12px; bottom: 18px; }
   .trench-hud .tl, .trench-hud .tr { top: 52px; }
-  .trench-hud .br { right: 12px; bottom: 168px; }
+  .trench-hud .br { right: 12px; bottom: 228px; max-width: 46vw; }
   .trench-hud .mr { top: 22%; }
-  .trench-hud .touch-actions { right: 12px; bottom: 78px; }
+  .trench-hud .bc { bottom: 22px; }
+  .trench-hud .touch-actions { right: 12px; bottom: 86px; }
 }
