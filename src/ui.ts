@@ -1,0 +1,224 @@
+import { CHARACTERS, ROSTER } from "./data/characters";
+import { EPISODES } from "./data/episodes";
+import type { CharacterId, SaveData } from "./data/types";
+import type { GroundHud } from "./game/ground";
+import type { TrenchHud } from "./game/trench";
+import type { RoomSnapshot } from "./net";
+
+export type Screen =
+  | "title"
+  | "hub"
+  | "brief"
+  | "freeplay"
+  | "mp"
+  | "lobby"
+  | "ground"
+  | "trench"
+  | "result";
+
+function portraitFace(id: CharacterId): string {
+  const c = CHARACTERS[id];
+  const initials = c.name
+    .split(" ")
+    .map((p) => p[0])
+    .join("")
+    .slice(0, 2);
+  return `<div class="face" style="background:${c.color}">${initials}</div>`;
+}
+
+export function renderTitle(muted: boolean): string {
+  return `
+    <section class="screen">
+      <button class="mute-btn" data-action="mute">${muted ? "SOUND OFF" : "SOUND ON"}</button>
+      <div class="brand">
+        <p>A FAN-MADE ARCADE SAGA</p>
+        <h1>STAR WARS<br/>SAGA</h1>
+        <p>EPISODES I – IX</p>
+      </div>
+      <p class="help">Play Episode IV from hangar infiltration to the trench run. Solo works offline. Host a 4-character room for co-op.</p>
+      <div class="menu-row">
+        <button class="primary" data-action="hub">SAGA SELECT</button>
+        <button data-action="mp">MULTIPLAYER CO-OP</button>
+      </div>
+      <p class="disclaimer">Unofficial fan project. Not affiliated with Lucasfilm or Disney.</p>
+    </section>`;
+}
+
+export function renderHub(save: SaveData): string {
+  const cards = EPISODES.map((ep) => {
+    const playable = ep.status === "playable";
+    return `<article class="card ${playable ? "playable" : "soon"}" ${playable ? `data-action="episode" data-id="${ep.id}"` : ""}>
+      <div class="roman">EPISODE ${ep.roman}</div>
+      <h3>${ep.title}</h3>
+      <div class="meta">${ep.era} · ${ep.year}</div>
+      <p class="meta">${ep.blurb}</p>
+      <span class="badge ${playable ? "live" : "soon"}">${playable ? "PLAYABLE" : "COMING SOON"}</span>
+    </article>`;
+  }).join("");
+  return `
+    <section class="screen">
+      <button class="mute-btn" data-action="mute">${save.muted ? "SOUND OFF" : "SOUND ON"}</button>
+      <div class="brand"><p>SAGA SELECT</p><h1>CHOOSE AN EPISODE</h1></div>
+      <div class="hub-actions">
+        <button class="ghost" data-action="title">BACK</button>
+        <button data-action="freeplay" ${save.freePlayUnlocked ? "" : "disabled"}>FREE PLAY REMIX</button>
+      </div>
+      <div class="episode-grid">${cards}</div>
+    </section>`;
+}
+
+export function renderBrief(squad: CharacterId[]): string {
+  const picks = ROSTER.map((id) => {
+    const on = squad.includes(id);
+    return `<button class="pick ${on ? "on" : ""}" data-action="toggle-squad" data-id="${id}">
+      ${portraitFace(id)}<div>${CHARACTERS[id].name.split(" ")[0]}</div>
+    </button>`;
+  }).join("");
+  return `
+    <section class="screen">
+      <div class="brand"><p>EPISODE IV</p><h1>A NEW HOPE</h1></div>
+      <p class="help">Pick a squad of four. Swap anytime with portraits, 1–4, or Tab. Acts: Hangar Bay 327, Detention Block AA-23, Trench Run.</p>
+      <div class="squad-pick">${picks}</div>
+      <div class="menu-row">
+        <button class="ghost" data-action="hub">BACK</button>
+        <button class="primary" data-action="start-campaign" ${squad.length === 4 ? "" : "disabled"}>BEGIN MISSION</button>
+      </div>
+    </section>`;
+}
+
+export function renderFreePlay(save: SaveData, act: number, hero: CharacterId): string {
+  const picks = ROSTER.map((id) => `<button class="pick ${hero === id ? "on" : ""}" data-action="free-hero" data-id="${id}">
+      ${portraitFace(id)}<div>${CHARACTERS[id].name.split(" ")[0]}</div>
+    </button>`).join("");
+  return `
+    <section class="screen">
+      <div class="brand"><p>FREE PLAY REMIX</p><h1>ANY ACT, ANY HERO</h1></div>
+      <p class="help">${save.freePlayUnlocked ? "Replay a single act with your chosen lead. The rest of the squad fills from the Episode IV roster." : "Complete Episode IV to unlock Free Play."}</p>
+      <div class="menu-row">
+        <button data-action="free-act" data-act="1">ACT 1 HANGAR</button>
+        <button data-action="free-act" data-act="2">ACT 2 DETENTION</button>
+        <button data-action="free-act" data-act="3">ACT 3 TRENCH</button>
+      </div>
+      <div class="squad-pick">${picks}</div>
+      <div class="menu-row">
+        <button class="ghost" data-action="hub">BACK</button>
+        <button class="primary" data-action="start-free" ${save.freePlayUnlocked ? "" : "disabled"}>LAUNCH ACT ${act}</button>
+      </div>
+    </section>`;
+}
+
+export function renderMp(error: string): string {
+  return `
+    <section class="screen">
+      <div class="brand"><p>CO-OP</p><h1>4-CHARACTER ROOM</h1></div>
+      <p class="help">Host a room and share the code. Friends on phone or desktop can join, pick a hero, and fly the trench together.</p>
+      <div class="menu-row">
+        <button class="primary" data-action="host">HOST ROOM</button>
+      </div>
+      <div class="menu-row">
+        <input class="code" maxlength="4" data-code placeholder="CODE" />
+        <button data-action="join">JOIN</button>
+      </div>
+      <p class="help">${error}</p>
+      <div class="menu-row"><button class="ghost" data-action="title">BACK</button></div>
+    </section>`;
+}
+
+export function renderLobby(room: RoomSnapshot | null, you: string, isHost: boolean): string {
+  const players = (room?.players ?? [])
+    .map(
+      (p) => `<div class="player-row"><span>${p.name}${p.host ? " · HOST" : ""}${p.id === you ? " · YOU" : ""}</span><span>${p.characterId.toUpperCase()}</span></div>`,
+    )
+    .join("");
+  const picks = ROSTER.map(
+    (id) => `<button class="pick" data-action="mp-hero" data-id="${id}">${portraitFace(id)}<div>${CHARACTERS[id].name.split(" ")[0]}</div></button>`,
+  ).join("");
+  return `
+    <section class="screen">
+      <div class="brand"><p>LOBBY</p><h1>ROOM CODE</h1></div>
+      <div class="lobby-code">${room?.code ?? "----"}</div>
+      <div class="player-list">${players || "<p class='help'>Waiting for the server…</p>"}</div>
+      <div class="squad-pick">${picks}</div>
+      <div class="lobby-actions">
+        <button class="ghost" data-action="leave">LEAVE</button>
+        ${isHost ? `<button class="primary" data-action="mp-start">START MISSION</button>` : `<span class="help">Waiting for host…</span>`}
+      </div>
+    </section>`;
+}
+
+export function renderGroundHud(hud: GroundHud, muted: boolean): string {
+  const portraits = hud.portraits
+    .map(
+      (p, i) => `<button class="portrait ${p.active ? "active" : ""}" data-swap="${i}" data-action="swap" data-i="${i}">
+        ${portraitFace(p.id)}
+        <div class="hpbar">${Array.from({ length: 6 }, (_, n) => `<span class="${p.hp / p.maxHp > n / 6 ? "on" : ""}"></span>`).join("")}</div>
+      </button>`,
+    )
+    .join("");
+  const abilities = hud.abilities
+    .map((a, i) => {
+      const pct = a.max <= 0 ? 0 : (a.cd / a.max) * 100;
+      return `<button class="ability" data-ability="${i}" data-action="ability" data-i="${i}">
+        <span class="k">${a.key}</span>
+        <div class="ic">${a.icon}</div>
+        <div class="lb">${a.short}</div>
+        <div class="cd" style="--p:${pct}%"></div>
+      </button>`;
+    })
+    .join("");
+  return `
+    <div class="hud">
+      <button class="mute-btn" data-action="mute">${muted ? "MUTED" : "SOUND"}</button>
+      <div class="hud-top">
+        <div class="portraits">${portraits}</div>
+        <div class="banner"><div class="act">${hud.banner}</div><div class="obj">${hud.objective}</div></div>
+        <div class="chip">${hud.counter}</div>
+      </div>
+      <div class="stick" data-stick><div class="knob" data-knob></div></div>
+      <div class="touch-actions"><button class="touch-btn" data-fire>FIRE</button></div>
+      <div class="abilities">${abilities}</div>
+      ${hud.message ? `<div class="overlay-msg">${hud.message}</div>` : ""}
+    </div>`;
+}
+
+export function renderTrenchHud(hud: TrenchHud, muted: boolean): string {
+  const shields = Array.from({ length: 10 }, (_, i) => `<b class="${hud.shield > i * 10 ? "on" : ""}"></b>`).join("");
+  const speed = Array.from({ length: 8 }, (_, i) => `<b class="${hud.speed > i * 8 ? "on" : ""}"></b>`).join("");
+  const mm = Math.floor(hud.time / 60)
+    .toString()
+    .padStart(2, "0");
+  const ss = Math.floor(hud.time % 60)
+    .toString()
+    .padStart(2, "0");
+  return `
+    <div class="trench-hud">
+      <button class="mute-btn" data-action="mute">${muted ? "MUTED" : "SOUND"}</button>
+      <div class="tl">MISSION: TRENCH RUN<br/>TARGET: DEATH STAR</div>
+      <div class="tc"><div class="compass"><i style="left:${50 + hud.heading}%"></i></div></div>
+      <div class="tr">SCORE ${hud.score.toString().padStart(6, "0")}<br/>TIME ${mm}:${ss}</div>
+      <div class="ml">SHIELD ${Math.round(hud.shield)}%<div class="shields">${shields}</div></div>
+      <div class="radar" data-radar></div>
+      <div class="reticle ${hud.locked ? "lock" : ""}"></div>
+      <div class="mr">PROTON TORPEDO<br/>${String(hud.torpedoes).padStart(2, "0")}/06<div class="torp-icon"></div></div>
+      <div class="bc">SPEED<div class="speedbar">${speed}</div></div>
+      <div class="br">TARGETING COMPUTER ${hud.locked ? "LOCKED" : "STANDBY"}<br/>DISTANCE ${Math.round(hud.distance)}m</div>
+      <div class="stick" data-stick><div class="knob" data-knob></div></div>
+      <div class="touch-actions">
+        <button class="touch-btn" data-fire>FIRE</button>
+        <button class="touch-btn" data-torpedo>TORPEDO</button>
+      </div>
+      ${hud.message ? `<div class="overlay-msg">${hud.message}</div>` : ""}
+    </div>`;
+}
+
+export function renderResult(title: string, body: string, nextLabel: string, nextAction: string): string {
+  return `
+    <section class="screen">
+      <div class="brand"><p>MISSION REPORT</p><h1>${title}</h1></div>
+      <p class="help">${body}</p>
+      <div class="menu-row">
+        <button class="primary" data-action="${nextAction}">${nextLabel}</button>
+        <button class="ghost" data-action="hub">SAGA SELECT</button>
+      </div>
+    </section>`;
+}

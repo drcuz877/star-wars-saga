@@ -1,0 +1,301 @@
+import "./styles.css";
+import { audio } from "./audio";
+import { CHARACTERS, ROSTER, isCharacterId } from "./data/characters";
+import { getEpisode } from "./data/episodes";
+import type { CharacterId, SaveData } from "./data/types";
+import { GroundMission } from "./game/ground";
+import { TrenchRun } from "./game/trench";
+import { Input } from "./input";
+import { net } from "./net";
+import { loadSave, markEpisode4Complete, writeSave } from "./save";
+import {
+  renderBrief,
+  renderFreePlay,
+  renderGroundHud,
+  renderHub,
+  renderLobby,
+  renderMp,
+  renderResult,
+  renderTitle,
+  renderTrenchHud,
+  type Screen,
+} from "./ui";
+
+const canvas = document.querySelector<HTMLCanvasElement>("#game")!;
+const ui = document.querySelector<HTMLDivElement>("#ui")!;
+const ctx = canvas.getContext("2d")!;
+const input = new Input(canvas);
+
+let save: SaveData = loadSave();
+audio.setMuted(save.muted);
+
+let screen: Screen = "title";
+let squad: CharacterId[] = [...save.lastSquad];
+let freeAct = 1;
+let freeHero: CharacterId = "luke";
+let ground: GroundMission | null = null;
+let trench: TrenchRun | null = null;
+let act: 1 | 2 | 3 = 1;
+let campaign = true;
+let last = performance.now();
+let hudAcc = 0;
+let mpError = "";
+let resultTitle = "";
+let resultBody = "";
+let resultNext = "CONTINUE";
+let resultAction = "next-act";
+let stars = Array.from({ length: 90 }, () => ({ x: Math.random(), y: Math.random(), z: Math.random() }));
+
+function resize(): void {
+  const dpr = Math.min(2, window.devicePixelRatio || 1);
+  canvas.width = Math.floor(window.innerWidth * dpr);
+  canvas.height = Math.floor(window.innerHeight * dpr);
+  canvas.style.width = `${window.innerWidth}px`;
+  canvas.style.height = `${window.innerHeight}px`;
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+}
+window.addEventListener("resize", resize);
+resize();
+
+function show(next: Screen): void {
+  screen = next;
+  paintUi();
+}
+
+function paintUi(): void {
+  if (screen === "title") ui.innerHTML = renderTitle(save.muted);
+  else if (screen === "hub") ui.innerHTML = renderHub(save);
+  else if (screen === "brief") ui.innerHTML = renderBrief(squad);
+  else if (screen === "freeplay") ui.innerHTML = renderFreePlay(save, freeAct, freeHero);
+  else if (screen === "mp") ui.innerHTML = renderMp(mpError);
+  else if (screen === "lobby") ui.innerHTML = renderLobby(net.room, net.playerId, net.role === "host");
+  else if (screen === "ground" && ground) ui.innerHTML = renderGroundHud(ground.hud(), save.muted);
+  else if (screen === "trench" && trench) ui.innerHTML = renderTrenchHud(trench.hud(), save.muted);
+  else if (screen === "result") ui.innerHTML = renderResult(resultTitle, resultBody, resultNext, resultAction);
+  input.bindTouchUi(ui);
+}
+
+ui.addEventListener("click", (e) => {
+  const t = (e.target as HTMLElement).closest<HTMLElement>("[data-action]");
+  if (!t) return;
+  audio.unlock();
+  audio.ui();
+  const action = t.dataset.action;
+  if (action === "mute") {
+    save = { ...save, muted: !save.muted };
+    writeSave(save);
+    audio.setMuted(save.muted);
+    paintUi();
+    return;
+  }
+  if (action === "hub") show("hub");
+  if (action === "title") {
+    net.disconnect();
+    show("title");
+  }
+  if (action === "mp") show("mp");
+  if (action === "episode") show("brief");
+  if (action === "freeplay") show("freeplay");
+  if (action === "toggle-squad") {
+    const id = t.dataset.id ?? "";
+    if (!isCharacterId(id)) return;
+    if (squad.includes(id)) squad = squad.filter((s) => s !== id);
+    else if (squad.length < 4) squad = [...squad, id];
+    paintUi();
+  }
+  if (action === "start-campaign") {
+    campaign = true;
+    save = { ...save, lastSquad: [...squad] };
+    writeSave(save);
+    startAct(1);
+  }
+  if (action === "free-act") {
+    freeAct = Number(t.dataset.act ?? 1);
+    paintUi();
+  }
+  if (action === "free-hero") {
+    const id = t.dataset.id ?? "";
+    if (isCharacterId(id)) freeHero = id;
+    paintUi();
+  }
+  if (action === "start-free") {
+    campaign = false;
+    squad = [freeHero, ...ROSTER.filter((id) => id !== freeHero)].slice(0, 4) as CharacterId[];
+    startAct(freeAct as 1 | 2 | 3);
+  }
+  if (action === "host") void hostRoom();
+  if (action === "join") void joinRoom();
+  if (action === "leave") {
+    net.disconnect();
+    show("title");
+  }
+  if (action === "mp-hero") {
+    const id = t.dataset.id ?? "";
+    if (isCharacterId(id)) net.send({ type: "pick", characterId: id });
+  }
+  if (action === "mp-start") net.send({ type: "start" });
+  if (action === "swap") ground?.setActive(Number(t.dataset.i ?? 0));
+  if (action === "ability") input.setAbility(Number(t.dataset.i ?? 0));
+  if (action === "next-act") startAct((act + 1) as 1 | 2 | 3);
+  if (action === "retry") startAct(act);
+});
+
+async function hostRoom(): Promise<void> {
+  mpError = "";
+  const ok = await net.createRoom("Rebel Host");
+  if (!ok) {
+    mpError = net.lastError;
+    paintUi();
+    return;
+  }
+  show("lobby");
+}
+
+async function joinRoom(): Promise<void> {
+  const field = ui.querySelector<HTMLInputElement>("[data-code]");
+  const code = (field?.value ?? "").toUpperCase().replace(/[^A-Z0-9]/g, "").slice(0, 4);
+  if (code.length !== 4) {
+    mpError = "Enter a 4-character room code.";
+    paintUi();
+    return;
+  }
+  const ok = await net.joinRoom(code, "Rebel Pilot");
+  if (!ok) {
+    mpError = net.lastError;
+    paintUi();
+    return;
+  }
+  show("lobby");
+}
+
+net.on((msg) => {
+  if (msg.type === "error") {
+    mpError = String(msg.message ?? "Error");
+    if (screen === "mp" || screen === "lobby") paintUi();
+  }
+  if (msg.type === "room" && (screen === "lobby" || screen === "mp")) show("lobby");
+  if (msg.type === "start") {
+    campaign = true;
+    const players = net.room?.players ?? [];
+    const ids = players.map((p) => p.characterId).filter(isCharacterId);
+    squad = (ids.length ? ids : squad).slice(0, 4) as CharacterId[];
+    while (squad.length < 4) squad.push(ROSTER[squad.length]!);
+    startAct(1);
+  }
+  if (msg.type === "snap" && net.role === "guest") {
+    if (ground && msg.ground) ground.applySnapshot(msg.ground as Parameters<GroundMission["applySnapshot"]>[0]);
+  }
+});
+
+function startAct(next: 1 | 2 | 3): void {
+  act = next;
+  ground = null;
+  trench = null;
+  const ep = getEpisode("ep4")!;
+  const def = ep.acts[next - 1]!;
+  if (next === 3) {
+    trench = new TrenchRun(Math.max(0, (net.room?.players.length ?? 1) - 1));
+    show("trench");
+  } else {
+    ground = new GroundMission(next, squad, def.banner, def.objective);
+    if (CHARACTERS[squad[0]!].weapon === "saber") audio.startHum();
+    show("ground");
+  }
+}
+
+function finishAct(won: boolean): void {
+  audio.stopHum();
+  if (!won) {
+    resultTitle = "MISSION FAILED";
+    resultBody = "The squad was overwhelmed. Retry the act or return to the saga hub.";
+    resultNext = "RETRY ACT";
+    resultAction = "retry";
+    show("result");
+    return;
+  }
+  if (act < 3 && campaign) {
+    resultTitle = act === 1 ? "HANGAR SECURED" : "PRINCESS RESCUED";
+    resultBody = act === 1 ? "Tractor beam down. Press on to Detention Block AA-23." : "Leia is free. Launch the trench run.";
+    resultNext = "NEXT ACT";
+    resultAction = "next-act";
+    show("result");
+    return;
+  }
+  if (campaign) {
+    save = markEpisode4Complete(save);
+    resultTitle = "A NEW HOPE";
+    resultBody = "The Death Star is destroyed. Free Play Remix is now unlocked.";
+  } else {
+    resultTitle = "ACT COMPLETE";
+    resultBody = "Free Play run finished.";
+  }
+  resultNext = "SAGA SELECT";
+  resultAction = "hub";
+  show("result");
+}
+
+function drawMenuBackdrop(dt: number): void {
+  const w = window.innerWidth;
+  const h = window.innerHeight;
+  ctx.fillStyle = "#05060c";
+  ctx.fillRect(0, 0, w, h);
+  for (const s of stars) {
+    s.y += dt * 0.02 * s.z;
+    if (s.y > 1) s.y = 0;
+    ctx.fillStyle = `rgba(255,255,255,${0.25 + s.z * 0.6})`;
+    ctx.fillRect(s.x * w, s.y * h, 1.4, 1.4);
+  }
+}
+
+function loop(now: number): void {
+  const dt = Math.min(0.033, (now - last) / 1000);
+  last = now;
+  const sample = input.sample();
+  if (sample.mute) {
+    save = { ...save, muted: !save.muted };
+    writeSave(save);
+    audio.setMuted(save.muted);
+    paintUi();
+  }
+
+  const w = window.innerWidth;
+  const h = window.innerHeight;
+
+  if (screen === "ground" && ground) {
+    if (net.role === "guest") {
+      net.send({ type: "input", input: sample });
+      ground.followCam(dt);
+    } else {
+      ground.update(dt, sample, w, h);
+      if (net.role === "host") net.send({ type: "snap", ground: ground.snapshot() });
+    }
+    ground.draw(ctx, w, h);
+    hudAcc += dt;
+    if (hudAcc > 0.12) {
+      hudAcc = 0;
+      ui.innerHTML = renderGroundHud(ground.hud(), save.muted);
+      input.bindTouchUi(ui);
+    }
+    if (ground.won) finishAct(true);
+    if (ground.lost) finishAct(false);
+  } else if (screen === "trench" && trench) {
+    trench.update(dt, sample);
+    trench.draw(ctx, w, h);
+    hudAcc += dt;
+    if (hudAcc > 0.1) {
+      hudAcc = 0;
+      ui.innerHTML = renderTrenchHud(trench.hud(), save.muted);
+      input.bindTouchUi(ui);
+    }
+    if (trench.won) finishAct(true);
+    if (trench.lost) finishAct(false);
+  } else {
+    drawMenuBackdrop(dt);
+  }
+  requestAnimationFrame(loop);
+}
+
+paintUi();
+requestAnimationFrame(loop);
+
+window.addEventListener("pointerdown", () => audio.unlock(), { once: true });
