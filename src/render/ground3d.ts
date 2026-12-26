@@ -76,7 +76,7 @@ export class GroundRenderer {
   }
 
   snapToHero(game: GroundMission): void {
-    const hero = game.actors.find((a) => a.id === `p${game.active}`) ?? game.actors[0];
+    const hero = game.actors.find((a) => a.id === `p${game.localHero || game.active}`) ?? game.actors[0];
     if (!hero) return;
     this.focus.set(hero.x, 0.55, hero.y);
   }
@@ -124,7 +124,7 @@ export class GroundRenderer {
       }
       this.build(game);
     }
-    const hero = game.actors.find((a) => a.id === `p${game.active}`) ?? game.actors[0];
+    const hero = game.actors.find((a) => a.id === `p${game.localHero || game.active}`) ?? game.actors[0];
     if (hero) {
       const hx = Math.max(1.2, Math.min(game.w - 1.2, hero.x));
       const hy = Math.max(1.2, Math.min(game.h - 1.2, hero.y));
@@ -656,7 +656,7 @@ export class GroundRenderer {
 
   private syncGuides(game: GroundMission): void {
     const hud = game.hud();
-    const hero = game.actors.find((a) => a.id === `p${game.active}`) ?? game.actors[0];
+    const hero = game.actors.find((a) => a.id === `p${game.localHero || game.active}`) ?? game.actors[0];
     if (!this.waypoint) {
       this.waypoint = new THREE.Group();
       const shaft = new THREE.Mesh(
@@ -735,7 +735,7 @@ export class GroundRenderer {
   }
 
   heroView(game: GroundMission, viewW: number, viewH: number): { x: number; y: number; visible: boolean; onScreen: boolean } {
-    const hero = game.actors.find((a) => a.id === `p${game.active}`) ?? game.actors[0];
+    const hero = game.actors.find((a) => a.id === `p${game.localHero || game.active}`) ?? game.actors[0];
     if (!hero) return { x: 0, y: 0, visible: false, onScreen: false };
     const p = this.project(hero.x, 1.2, hero.y, viewW, viewH);
     const margin = 18;

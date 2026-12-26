@@ -13,7 +13,7 @@ const PUBLIC = join(ROOT, "public");
 
 const ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
 const MAX_ROOMS = 80;
-const MAX_PLAYERS = 4;
+const MAX_PLAYERS = 3;
 const PLAYER_ID = /^[A-Za-z0-9_-]{8,64}$/;
 const CSP = [
   "default-src 'self'",
@@ -84,6 +84,7 @@ function roomView(room: Room, viewerId: string) {
     episodeId: room.episodeId,
     freePlay: room.freePlay,
     players: room.players.map((p) => ({
+      id: p.id,
       name: p.name,
       characterId: p.characterId,
       ready: p.ready,
@@ -169,7 +170,7 @@ function handleMessage(playerId: string, raw: unknown): void {
   }
 
   if (type === "join") {
-    const code = String(msg.code ?? "").toUpperCase();
+    const code = String(msg.code ?? "").toUpperCase().replace(/[^A-Z0-9]/g, "");
     if (!/^[A-Z0-9]{4}$/.test(code)) {
       sendId(playerId, { type: "error", message: "Room codes are 4 characters." });
       return;
@@ -184,7 +185,7 @@ function handleMessage(playerId: string, raw: unknown): void {
       return;
     }
     if (room.players.length >= MAX_PLAYERS) {
-      sendId(playerId, { type: "error", message: "Room is full." });
+      sendId(playerId, { type: "error", message: "Room is full (max 3 players)." });
       return;
     }
     leave(playerId);
@@ -225,7 +226,7 @@ function handleMessage(playerId: string, raw: unknown): void {
   }
   if (type === "input" && !player.host) {
     const host = room.players.find((p) => p.host);
-    if (host) send(host, { type: "input", input: msg.input });
+    if (host) send(host, { type: "input", input: msg.input, playerId });
     return;
   }
   if (type === "snap" && player.host) {

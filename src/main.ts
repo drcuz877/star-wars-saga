@@ -325,7 +325,8 @@ function startAct(next: 1 | 2 | 3): void {
     trenchView.resize(window.innerWidth, window.innerHeight);
     show("trench");
   } else {
-    ground = new GroundMission(next, squad, def.banner, def.objective, save.difficulty, net.role !== "solo", episodeId);
+    ground = new GroundMission(next, squad, def.banner, def.objective, save.difficulty, net.role !== "solo", episodeId, net.room?.players.length ?? 1);
+    ground.localHero = net.role === "guest" ? net.localSlot() : 0;
     groundView = new GroundRenderer(episodeId, next);
     groundView.resize(window.innerWidth, window.innerHeight);
     ground.aimProjector = (sx, sy, w, h) => groundView!.aim(sx, sy, w, h);
@@ -405,11 +406,21 @@ function loop(now: number): void {
   if (screen === "ground" && ground && groundView) {
     if (net.role === "guest") {
       net.send({ type: "input", input: sample });
+      ground.localHero = net.localSlot();
       ground.followCam(dt);
       if (ground.speederLaunch) startSpeeder();
     } else {
-      const guest = net.takeGuestInput();
-      if (guest) ground.guestInput = guest;
+      const guests = net.takeGuestInputs();
+      const players = net.room?.players ?? [];
+      ground.guestInputs = [];
+      for (const guest of guests) {
+        const slot = players.findIndex((p) => p.id === guest.id);
+        if (slot > 0) ground.guestInputs[slot] = guest.input;
+      }
+      if (!guests.length) {
+        const guest = net.takeGuestInput();
+        if (guest) ground.guestInput = guest;
+      }
       ground.update(dt, sample, w, h);
       if (net.role === "host") net.send({ type: "snap", ground: ground.snapshot() });
     }

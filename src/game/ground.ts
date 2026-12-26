@@ -120,6 +120,9 @@ export class GroundMission {
   lockId: string | null = null;
   lockT = 0;
   guestInput: InputState | null = null;
+  guestInputs: (InputState | null)[] = [];
+  humans = 1;
+  localHero = 0;
   difficulty: Difficulty;
   tune: DifficultyTune;
   vaderSpawned = false;
@@ -132,7 +135,7 @@ export class GroundMission {
   pickups: { x: number; y: number; taken: boolean }[] = [];
   private followMem = new Map<string, { x: number; y: number; t: number; behindT: number }>();
 
-  constructor(act: 1 | 2 | 3, squad: CharacterId[], banner: string, objective: string, difficulty: Difficulty = "knight", coop = false, episode: "ep4" | "ep5" = "ep4") {
+  constructor(act: 1 | 2 | 3, squad: CharacterId[], banner: string, objective: string, difficulty: Difficulty = "knight", coop = false, episode: "ep4" | "ep5" = "ep4", humans = 1) {
     this.act = act;
     this.episode = episode;
     this.squad = squad.slice(0, 7);
@@ -142,6 +145,7 @@ export class GroundMission {
     this.difficulty = difficulty;
     this.tune = tuneFor(difficulty);
     this.coop = coop;
+    this.humans = coop ? Math.max(1, humans) : 1;
     this.buildMap();
     this.spawnSquad();
     this.spawnStartEnemies();
@@ -219,17 +223,18 @@ export class GroundMission {
     const sx = this.act === 1 ? 6 : 4;
     const sy = this.act === 1 ? 12 : 8;
     this.partner = Math.min(1, this.squad.length - 1);
+    const activeCount = this.coop && this.humans >= 3 ? 3 : 2;
     this.squad.forEach((id, i) => {
       const def = CHARACTERS[id];
-      const onField = i === 0 || i === this.partner;
+      const onField = i < activeCount;
       this.actors.push({
         id: `p${i}`,
         team: "rebel",
         kind: "hero",
         charId: id,
         onField,
-        x: onField ? sx + (i === this.partner ? 2.4 : 0) : sx,
-        y: onField ? sy + (i === this.partner ? 2.2 : 0) : sy,
+        x: onField ? sx + i * 1.6 : sx,
+        y: onField ? sy + (i % 2) * 1.8 : sy,
         hp: def.maxHp,
         maxHp: def.maxHp,
         r: def.radius / TILE,
@@ -298,7 +303,7 @@ export class GroundMission {
   }
 
   private spawnStageWave(): void {
-    const pad = this.difficulty === "padawan" ? -1 : this.difficulty === "master" ? 1 : 0;
+    const pad = (this.difficulty === "padawan" ? -1 : this.difficulty === "master" ? 1 : 0) + (this.humans >= 3 ? 1 : 0);
     this.stageWave += 1;
     this.wave += 1;
     if (this.episode === "ep5") {
@@ -370,7 +375,7 @@ export class GroundMission {
     const boss = kind === "vader" || kind === "boba";
     const phase2 = this.episode === "ep5" && this.act === 3 && this.stage === 3 && kind === "vader";
     const baseHp = kind === "vader" ? (phase2 ? 520 : 640) : kind === "boba" ? 480 : kind === "heavy" ? 90 : kind === "officer" ? 55 : kind === "probe" ? 36 : kind === "snow" ? 46 : 42;
-    const hp = Math.round(baseHp * this.tune.enemyHp);
+    const hp = Math.round(baseHp * this.tune.enemyHp * (this.humans >= 3 ? 1.15 : 1));
     const baseSpeed = boss ? (kind === "boba" ? 4.1 : phase2 ? 4.2 : 3.4) * this.tune.vaderSpeed : kind === "heavy" ? 2.3 : kind === "officer" ? 2.6 : kind === "probe" ? 3.6 : 3.1;
     this.actors.push({
       id: `${kind}-${Math.random().toString(36).slice(2, 7)}`,
@@ -486,13 +491,19 @@ export class GroundMission {
 
     const guest = this.guestInput;
     this.guestInput = null;
-    const partner = this.actors.find((a) => a.id === `p${this.partner}`);
-    this.guestPilot = Boolean(this.coop && guest && partner && !partner.down && partner.onField);
-    if (this.guestPilot && guest && partner) {
-      this.controlHero(partner, guest, dt, viewW, viewH);
-      if (guest.ability !== null) this.cast(partner, guest.ability);
-      if (guest.firing && partner.attackCd <= 0) this.basicAttack(partner, guest, viewW, viewH);
+    if (guest && this.guestInputs.length < 2) this.guestInputs[1] = guest;
+    const humanSlots = this.coop ? Math.max(1, this.humans) : 1;
+    this.guestPilot = false;
+    for (let slot = 1; slot < humanSlots; slot++) {
+      const input = this.guestInputs[slot];
+      const hero = this.actors.find((a) => a.id === `p${slot}`);
+      if (!input || !hero || hero.down || !hero.onField) continue;
+      this.guestPilot = true;
+      this.controlHero(hero, input, dt, viewW, viewH);
+      if (input.ability !== null) this.cast(hero, input.ability);
+      if (input.firing && hero.attackCd <= 0) this.basicAttack(hero, input, viewW, viewH);
     }
+    this.guestInputs = [];
 
     for (const a of this.actors) {
       a.cd = a.cd.map((c) => Math.max(0, c - dt));
@@ -501,8 +512,9 @@ export class GroundMission {
       a.invuln = Math.max(0, a.invuln - dt);
       a.buff = Math.max(0, a.buff - dt);
       a.attackCd = Math.max(0, a.attackCd - dt);
-      if (a.kind === "hero" && a.onField && !a.controlled && !a.down && !this.guestPilot) this.aiHero(a, dt);
-      if (a.kind === "hero" && a.onField && !a.controlled && !a.down && !this.guestPilot) this.catchUpPartner(a, dt);
+      const humanDriven = this.coop && this.heroSlot(a) < Math.max(1, this.humans);
+      if (a.kind === "hero" && a.onField && !a.controlled && !a.down && !humanDriven) this.aiHero(a, dt);
+      if (a.kind === "hero" && a.onField && !a.controlled && !a.down && !humanDriven) this.catchUpPartner(a, dt);
       if (a.kind === "hero" && !a.onField && !a.down && this.difficulty === "padawan") {
         a.hp = Math.min(a.maxHp, a.hp + dt * 4);
       }
@@ -777,7 +789,7 @@ export class GroundMission {
   }
 
   private playerControlled(hero: Actor): boolean {
-    return hero.controlled || (this.guestPilot && hero.id === `p${this.partner}`);
+    return hero.controlled || (this.coop && this.heroSlot(hero) < Math.max(1, this.humans));
   }
 
   private nudgeToWalkable(hero: Actor): void {
@@ -817,7 +829,7 @@ export class GroundMission {
     const heroes = this.actors.filter((h) => h.kind === "hero" && h.onField && !h.down);
     const minSep = 2.5;
     for (const a of heroes) {
-      if (a.controlled || (this.guestPilot && a.id === "p1")) continue;
+      if (a.controlled || (this.coop && this.heroSlot(a) < Math.max(1, this.humans))) continue;
       let sx = 0;
       let sy = 0;
       for (const other of heroes) {
@@ -1469,7 +1481,7 @@ export class GroundMission {
   }
 
   followCam(dt: number): void {
-    const player = this.hero();
+    const player = this.actors.find((a) => a.id === `p${this.localHero}`) ?? this.hero();
     const iso = this.toScreen(player.x, player.y, 0, 0);
     this.camX += (iso.x - this.camX) * Math.min(1, dt * 6);
     this.camY += (iso.y - this.camY) * Math.min(1, dt * 6);

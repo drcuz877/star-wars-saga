@@ -136,13 +136,13 @@ export function renderFreePlay(save: SaveData, act: number, hero: CharacterId, e
 export function renderMp(error: string): string {
   return `
     <section class="screen">
-      <div class="brand"><p>CO-OP</p><h1>4-CHARACTER ROOM</h1></div>
-      <p class="help">Host a room and share the code. Friends on phone or desktop can join, pick a hero, and fly the trench together.</p>
+      <div class="brand"><p>CO-OP</p><h1>3-PLAYER ROOM</h1></div>
+      <p class="help">Host a room and share the code. Up to two friends can join, pick a hero, and play together.</p>
       <div class="menu-row">
         <button class="primary" data-action="host">HOST ROOM</button>
       </div>
       <div class="menu-row">
-        <input class="code" maxlength="4" data-code placeholder="CODE" />
+        <input class="code" maxlength="8" data-code placeholder="CODE" />
         <button data-action="join">JOIN</button>
       </div>
       <p class="help">${escapeHtml(error)}</p>
@@ -158,7 +158,7 @@ export function renderLobby(room: RoomSnapshot | null, you: string, isHost: bool
     })
     .join("");
   const picks = ROSTER.filter((id) => CHARACTERS[id].episodeIds.includes(room?.episodeId || episodeId))
-    .map((id) => `<button class="pick" data-action="mp-hero" data-id="${id}">${portraitFace(id)}<div>${CHARACTERS[id].name.split(" ")[0]}</div></button>`)
+    .map((id) => `<button class="pick" data-action="mp-hero" data-id="${id}">${portraitFace(id)}<div>${id === "lukebespin" ? "Luke (Bespin)" : CHARACTERS[id].name.split(" ")[0]}</div></button>`)
     .join("");
   const code = room?.code && /^[A-Z0-9]{4}$/.test(room.code) ? room.code : "----";
   return `

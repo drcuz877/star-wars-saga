@@ -32,9 +32,27 @@ function makeCode(): string {
   return code;
 }
 
-function peerRoomId(code: string): string {
-  return `sws-room-${code.toUpperCase()}`;
+export function cleanRoomCode(code: string): string {
+  return code.toUpperCase().replace(/[^A-Z0-9]/g, "").slice(0, 4);
 }
+
+function peerRoomId(code: string): string {
+  return `sws-room-${cleanRoomCode(code)}`;
+}
+
+const MAX_COOP_PLAYERS = 3;
+
+const PEER_OPTIONS = {
+  secure: typeof location !== "undefined" && location.protocol === "https:",
+  config: {
+    iceServers: [
+      { urls: "stun:stun.l.google.com:19302" },
+      { urls: "stun:stun1.l.google.com:19302" },
+      { urls: "stun:stun2.l.google.com:19302" },
+      { urls: "stun:stun.cloudflare.com:3478" },
+    ],
+  },
+};
 
 function prefersPeer(): boolean {
   return location.hostname.endsWith("github.io");
@@ -49,6 +67,7 @@ export class NetClient {
   lobbyStatus = "";
   transport: NetTransport = "none";
   guestInput: InputState | null = null;
+  guestInputs = new Map<string, InputState>();
   private ws: WebSocket | null = null;
   private handlers = new Set<Handler>();
   private pollTimer: number | null = null;
@@ -74,6 +93,19 @@ export class NetClient {
     const input = this.guestInput;
     this.guestInput = null;
     return input;
+  }
+
+  takeGuestInputs(): { id: string; input: InputState }[] {
+    const entries = [...this.guestInputs.entries()].map(([id, input]) => ({ id, input }));
+    this.guestInputs.clear();
+    this.guestInput = null;
+    return entries;
+  }
+
+  localSlot(): number {
+    const players = this.room?.players ?? [];
+    const index = players.findIndex((p) => p.you || (p.id && p.id === this.playerId));
+    return index < 0 ? 0 : index;
   }
 
   async connect(): Promise<boolean> {
@@ -149,7 +181,11 @@ export class NetClient {
       if (msg.type === "room" && msg.room) this.room = msg.room as RoomSnapshot;
       if (msg.type === "welcome") this.playerId = String(msg.playerId ?? "");
       if (msg.type === "error") this.lastError = String(msg.message ?? "Error");
-      if (msg.type === "input" && msg.input) this.guestInput = msg.input as InputState;
+      if (msg.type === "input" && msg.input) {
+        this.guestInput = msg.input as InputState;
+        const id = String(msg.playerId ?? "guest");
+        this.guestInputs.set(id, msg.input as InputState);
+      }
       this.emit(msg);
     } catch {
       /* ignore malformed */
@@ -174,7 +210,7 @@ export class NetClient {
       return;
     }
     if (this.role === "host") {
-      if (msg.type === "pick" || msg.type === "start") this.handleHostMessage(msg, false);
+      if (msg.type === "pick" || msg.type === "start") this.handleHostMessage(msg, "host");
       const raw = msg;
       for (const conn of this.guestConns.values()) {
         if (conn.open) conn.send(raw);
@@ -220,12 +256,13 @@ export class NetClient {
     }
     this.role = "guest";
     this.guestName = name;
-    if (this.transport === "peer") return this.joinPeerRoom(code.toUpperCase());
-    this.send({ type: "join", code: code.toUpperCase(), name });
+    const clean = cleanRoomCode(code);
+    if (this.transport === "peer") return this.joinPeerRoom(clean);
+    this.send({ type: "join", code: clean, name });
     return true;
   }
 
-  private roomView(youHost: boolean): RoomSnapshot {
+  private roomView(recipientId: string): RoomSnapshot {
     const code = this.room?.code ?? "----";
     return {
       code,
@@ -233,18 +270,24 @@ export class NetClient {
       act: 1,
       episodeId: this.episodeId,
       freePlay: false,
-      players: this.peerPlayers.map((p) => ({ ...p, you: youHost ? p.host : !p.host })),
+      players: this.peerPlayers.map((p) => ({ ...p, you: p.id === recipientId })),
     };
+  }
+
+  private lobbyLine(): string {
+    const n = this.peerPlayers.length;
+    if (n >= MAX_COOP_PLAYERS) return `Room online · Players (${n}/${MAX_COOP_PLAYERS})`;
+    return `Room online · Waiting for players (${n}/${MAX_COOP_PLAYERS})`;
   }
 
   private publishRoom(): void {
     if (!this.room) return;
-    const hostView = this.roomView(true);
+    const hostView = this.roomView("host");
     this.room = hostView;
-    this.lobbyStatus = hostView.players.length > 1 ? "Partner joined" : "Waiting for partner";
+    this.lobbyStatus = this.lobbyLine();
     this.emit({ type: "room", room: hostView });
-    for (const conn of this.guestConns.values()) {
-      if (conn.open) conn.send({ type: "room", room: this.roomView(false) });
+    for (const [id, conn] of this.guestConns.entries()) {
+      if (conn.open) conn.send({ type: "room", room: this.roomView(id) });
     }
   }
 
@@ -253,7 +296,7 @@ export class NetClient {
       const code = makeCode();
       try {
         await this.openPeer(peerRoomId(code));
-        this.peerPlayers = [{ name: this.hostName, characterId: "luke", ready: true, host: true, you: true }];
+        this.peerPlayers = [{ id: "host", name: this.hostName, characterId: "luke", ready: true, host: true, you: true }];
         this.room = {
           code,
           players: this.peerPlayers,
@@ -262,10 +305,13 @@ export class NetClient {
           episodeId: this.episodeId,
           freePlay: false,
         };
-        this.lobbyStatus = "Waiting for partner";
+        this.lobbyStatus = this.lobbyLine();
         this.peer?.on("connection", (conn) => this.acceptGuest(conn));
+        this.peer?.on("disconnected", () => {
+          if (this.peer && !this.peer.destroyed) this.peer.reconnect();
+        });
         this.emit({ type: "welcome", playerId: "host" });
-        this.emit({ type: "room", room: this.roomView(true) });
+        this.emit({ type: "room", room: this.roomView("host") });
         return true;
       } catch (err) {
         this.peer?.destroy();
@@ -283,6 +329,7 @@ export class NetClient {
   }
 
   private async joinPeerRoom(code: string): Promise<boolean> {
+    const clean = cleanRoomCode(code);
     try {
       await this.openPeer();
     } catch {
@@ -290,17 +337,27 @@ export class NetClient {
       return false;
     }
     return await new Promise<boolean>((resolve) => {
-      const conn = this.peer!.connect(peerRoomId(code), { reliable: true });
-      const timer = window.setTimeout(() => {
-        this.lastError = "Room not found. Check the 4-letter code and try again.";
-        resolve(false);
-      }, 8000);
-      conn.on("open", () => {
+      let settled = false;
+      const finish = (ok: boolean, error = "") => {
+        if (settled) return;
+        settled = true;
         window.clearTimeout(timer);
+        if (!ok) this.lastError = error;
+        resolve(ok);
+      };
+      const conn = this.peer!.connect(peerRoomId(clean), { reliable: true, serialization: "json" });
+      const timer = window.setTimeout(() => {
+        finish(false, "Could not connect to host (network/firewall). Try same Wi-Fi or host from the other device.");
+      }, 14000);
+      this.peer!.on("error", (err) => {
+        const type = String((err as { type?: string }).type ?? "");
+        if (type === "peer-unavailable") finish(false, "Room not found. Check the 4-letter code and try again.");
+      });
+      conn.on("open", () => {
         this.hostConn = conn;
-        conn.send({ type: "join", code, name: this.guestName });
+        conn.send({ type: "join", code: clean, name: this.guestName });
         this.lobbyStatus = "Joined room. Waiting for host…";
-        resolve(true);
+        finish(true);
       });
       conn.on("data", (data) => this.handlePeerData(data));
       conn.on("close", () => {
@@ -308,16 +365,14 @@ export class NetClient {
         this.emit({ type: "error", message: this.lastError });
       });
       conn.on("error", () => {
-        window.clearTimeout(timer);
-        this.lastError = "Could not join that room.";
-        resolve(false);
+        finish(false, "Could not connect to host (network/firewall). Try same Wi-Fi or host from the other device.");
       });
     });
   }
 
   private openPeer(id?: string): Promise<void> {
     return new Promise((resolve, reject) => {
-      const peer = id ? new Peer(id) : new Peer();
+      const peer = id ? new Peer(id, PEER_OPTIONS) : new Peer(PEER_OPTIONS);
       this.peer = peer;
       const timer = window.setTimeout(() => reject(new Error("PeerJS signaling timed out")), 8000);
       peer.on("open", () => {
@@ -339,7 +394,8 @@ export class NetClient {
     conn.on("data", (data) => this.handleHostData(conn, data));
     conn.on("close", () => {
       this.guestConns.delete(conn.peer);
-      this.peerPlayers = this.peerPlayers.filter((p) => p.host);
+      this.peerPlayers = this.peerPlayers.filter((p) => p.id !== conn.peer);
+      this.guestInputs.delete(conn.peer);
       this.publishRoom();
     });
   }
@@ -348,42 +404,46 @@ export class NetClient {
     if (!data || typeof data !== "object") return;
     const msg = data as Record<string, unknown>;
     if (msg.type === "join") {
-      if (this.peerPlayers.length >= 4) {
-        conn.send({ type: "error", message: "Room is full." });
+      if (this.peerPlayers.length >= MAX_COOP_PLAYERS) {
+        conn.send({ type: "error", message: "Room is full (max 3 players)." });
         return;
       }
       this.guestConns.set(conn.peer, conn);
-      this.peerPlayers = this.peerPlayers.filter((p) => p.host);
-      this.peerPlayers.push({
-        name: String(msg.name ?? "Rebel Pilot").slice(0, 24),
-        characterId: "han",
-        ready: true,
-        host: false,
-      });
+      if (!this.peerPlayers.some((p) => p.id === conn.peer)) {
+        this.peerPlayers.push({
+          id: conn.peer,
+          name: String(msg.name ?? "Rebel Pilot").slice(0, 24),
+          characterId: "han",
+          ready: true,
+          host: false,
+        });
+      }
       conn.send({ type: "welcome", playerId: conn.peer });
       this.publishRoom();
       return;
     }
-    this.handleHostMessage(msg, true);
+    this.handleHostMessage(msg, conn.peer);
   }
 
-  private handleHostMessage(msg: Record<string, unknown>, fromGuest: boolean): void {
+  private handleHostMessage(msg: Record<string, unknown>, senderId: string): void {
     if (msg.type === "pick") {
-      const target = this.peerPlayers.find((p) => (fromGuest ? !p.host : p.host));
+      const target = this.peerPlayers.find((p) => p.id === senderId);
       if (target) target.characterId = String(msg.characterId ?? target.characterId);
       this.publishRoom();
       return;
     }
     if (msg.type === "start" && this.room) {
       this.room.started = true;
-      const payload = { type: "start", room: this.roomView(false) };
-      for (const conn of this.guestConns.values()) if (conn.open) conn.send(payload);
-      this.emit({ type: "start", room: this.roomView(true) });
+      for (const [id, conn] of this.guestConns.entries()) {
+        if (conn.open) conn.send({ type: "start", room: this.roomView(id) });
+      }
+      this.emit({ type: "start", room: this.roomView("host") });
       return;
     }
     if (msg.type === "input" && msg.input) {
       this.guestInput = msg.input as InputState;
-      this.emit(msg);
+      this.guestInputs.set(senderId, msg.input as InputState);
+      this.emit({ ...msg, playerId: senderId });
     }
   }
 
@@ -392,7 +452,7 @@ export class NetClient {
     const msg = data as Record<string, unknown>;
     if (msg.type === "room" && msg.room) {
       this.room = msg.room as RoomSnapshot;
-      this.lobbyStatus = (this.room.players.length > 1 ? "Partner joined" : "Waiting for partner");
+      this.lobbyStatus = `Room online · Players (${this.room.players.length}/3)`;
     }
     if (msg.type === "error") this.lastError = String(msg.message ?? "Error");
     this.emit(msg);
@@ -403,6 +463,7 @@ export class NetClient {
     this.room = null;
     this.lobbyStatus = "";
     this.guestInput = null;
+    this.guestInputs.clear();
     if (this.pollTimer) window.clearInterval(this.pollTimer);
     this.pollTimer = null;
     this.ws?.close();
