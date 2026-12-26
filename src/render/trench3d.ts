@@ -21,7 +21,8 @@ export class TrenchRenderer {
 
   constructor() {
     this.scene.add(this.root);
-    this.scene.fog = new THREE.Fog("#050814", 40, 150);
+    this.scene.background = new THREE.Color("#070b16");
+    this.scene.fog = new THREE.Fog("#070b16", 55, 170);
   }
 
   resize(w: number, h: number): void {
@@ -58,7 +59,7 @@ export class TrenchRenderer {
       let mesh = this.foes.get(foe);
       if (!mesh) {
         mesh = foe.kind === "turret" ? createTurret() : createTie(foe.kind === "vader");
-        mesh.scale.setScalar(foe.kind === "turret" ? 1.1 : 1.35);
+        mesh.scale.setScalar(foe.kind === "turret" ? 1.7 : foe.kind === "vader" ? 2.4 : 2.1);
         this.root.add(mesh);
         this.foes.set(foe, mesh);
       }
@@ -182,8 +183,8 @@ export class TrenchRenderer {
     );
     this.root.add(sky);
 
-    const hemi = new THREE.HemisphereLight("#c9d7ff", "#1a120c", 0.45);
-    const sun = new THREE.DirectionalLight("#fff1d2", 1.1);
+    const hemi = new THREE.HemisphereLight("#d5e4ff", "#1a120c", 0.7);
+    const sun = new THREE.DirectionalLight("#fff1d2", 1.45);
     sun.position.set(6, 10, 4);
     this.root.add(hemi, sun);
 
@@ -193,7 +194,7 @@ export class TrenchRenderer {
       normalMap: maps.normalMap,
       metalness: 0.62,
       roughness: 0.4,
-      color: "#8b97a8",
+      color: "#b7c2d0",
     });
     const floorMat = wallMat.clone();
     floorMat.color = new THREE.Color("#6d7888");
@@ -206,6 +207,14 @@ export class TrenchRenderer {
     const right = new THREE.Mesh(new THREE.BoxGeometry(0.7, 7.2, 180), wallMat);
     right.position.set(4.2, 0.8, -80);
     this.trench.add(floor, left, right);
+    const greebleMat = new THREE.MeshStandardMaterial({ color: "#6d7888", metalness: 0.5, roughness: 0.4 });
+    for (let z = -6; z > -170; z -= 6) {
+      const boxL = new THREE.Mesh(new THREE.BoxGeometry(0.35, 0.7, 1.4), greebleMat);
+      boxL.position.set(-3.7, -0.4 + ((Math.abs(z) / 6) % 3) * 0.5, z);
+      const boxR = boxL.clone();
+      boxR.position.x = 3.7;
+      this.trench.add(boxL, boxR);
+    }
 
     const stripMat = new THREE.MeshStandardMaterial({ color: "#dfe7f5", emissive: "#cfe0ff", emissiveIntensity: 1.4 });
     for (let z = -8; z > -160; z -= 8) {

@@ -103,9 +103,9 @@ export function makeSignTexture(text: string, color = "#e8eef8"): THREE.CanvasTe
 
 export function makeStarTexture(): THREE.CanvasTexture {
   const { c, g } = canvas(512);
-  g.fillStyle = "#02040a";
+  g.fillStyle = "#070b16";
   g.fillRect(0, 0, 512, 512);
-  for (let i = 0; i < 220; i++) {
+  for (let i = 0; i < 420; i++) {
     const x = Math.random() * 512;
     const y = Math.random() * 512;
     const r = Math.random() * 1.4 + 0.3;
