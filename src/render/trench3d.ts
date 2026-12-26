@@ -30,6 +30,8 @@ export class TrenchRenderer {
 
   resize(w: number, h: number): void {
     this.camera.aspect = w / Math.max(1, h);
+    const portrait = w < h;
+    this.camera.fov = portrait ? 70 : w <= 900 ? 64 : 58;
     this.camera.updateProjectionMatrix();
   }
 
@@ -132,8 +134,9 @@ export class TrenchRenderer {
       if (game.won) this.port.scale.setScalar(2.1);
     }
 
-    this.camera.position.set(game.x * 0.28, game.y * 0.22 + 1.15, 6.4);
-    this.camera.lookAt(game.x * 0.18, game.y * 0.12 - 0.05, -14);
+    const portrait = this.camera.aspect < 0.85;
+    this.camera.position.set(game.x * 0.22, game.y * 0.18 + (portrait ? 1.55 : 1.25), portrait ? 8.8 : 7.2);
+    this.camera.lookAt(game.x * 0.14, game.y * 0.1 - 0.05, portrait ? -16 : -14);
     if (this.sky) this.sky.position.copy(this.camera.position);
     if (this.starField) this.starField.position.copy(this.camera.position);
   }

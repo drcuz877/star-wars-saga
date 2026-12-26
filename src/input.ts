@@ -35,7 +35,10 @@ export class Input {
   private mouseDown = false;
   private joy = { active: false, id: -1, ox: 0, oy: 0, x: 0, y: 0 };
   private touchFire = false;
+  private firePointer = -1;
   private touchTorpedo = false;
+  private torpedoPointer = -1;
+  private canvasTouchId: number | null = null;
   private pendingAbility: number | null = null;
   private pendingSwap: number | null = null;
   private pendingMute = false;
@@ -51,6 +54,10 @@ export class Input {
     canvas.addEventListener("mousemove", this.onMouseMove);
     canvas.addEventListener("mousedown", this.onMouseDown);
     window.addEventListener("mouseup", this.onMouseUp);
+    canvas.addEventListener("pointerdown", this.onCanvasPointerDown);
+    window.addEventListener("pointermove", this.onPointerMove);
+    window.addEventListener("pointerup", this.onPointerUp);
+    window.addEventListener("pointercancel", this.onPointerUp);
     canvas.addEventListener("touchstart", this.onTouchStart, { passive: false });
     canvas.addEventListener("touchmove", this.onTouchMove, { passive: false });
     canvas.addEventListener("touchend", this.onTouchEnd, { passive: false });
@@ -58,55 +65,90 @@ export class Input {
   }
 
   bindTouchUi(root: HTMLElement): void {
-    this.stickEl = root.querySelector("[data-stick]");
+    const stick = root.querySelector<HTMLElement>("[data-stick]");
     this.knobEl = root.querySelector("[data-knob]");
+    this.stickEl = stick;
     root.querySelectorAll<HTMLElement>("[data-ability]").forEach((btn) => {
+      if (btn.dataset.bound === "1") return;
+      btn.dataset.bound = "1";
       btn.addEventListener("pointerdown", (e) => {
         e.preventDefault();
+        e.stopPropagation();
         this.state.usingTouch = true;
         this.pendingAbility = Number(btn.dataset.ability);
       });
     });
     root.querySelectorAll<HTMLElement>("[data-swap]").forEach((btn) => {
+      if (btn.dataset.bound === "1") return;
+      btn.dataset.bound = "1";
       btn.addEventListener("pointerdown", (e) => {
         e.preventDefault();
+        e.stopPropagation();
         this.pendingSwap = Number(btn.dataset.swap);
       });
     });
-    root.querySelector("[data-fire]")?.addEventListener("pointerdown", (e) => {
-      e.preventDefault();
-      this.state.usingTouch = true;
-      this.touchFire = true;
+    root.querySelectorAll<HTMLElement>("[data-assist]").forEach((btn) => {
+      if (btn.dataset.bound === "1") return;
+      btn.dataset.bound = "1";
+      btn.addEventListener("pointerdown", (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        this.state.usingTouch = true;
+        this.pendingSwap = Number(btn.dataset.swap);
+        if (btn.dataset.ability !== undefined) this.pendingAbility = Number(btn.dataset.ability);
+      });
     });
-    root.querySelector("[data-fire]")?.addEventListener("pointerup", () => {
-      this.touchFire = false;
-    });
-    root.querySelector("[data-torpedo]")?.addEventListener("pointerdown", (e) => {
-      e.preventDefault();
-      this.touchTorpedo = true;
-    });
-    const stick = this.stickEl;
-    if (!stick) return;
+    const fire = root.querySelector<HTMLElement>("[data-fire]");
+    if (fire && fire.dataset.bound !== "1") {
+      fire.dataset.bound = "1";
+      fire.addEventListener("pointerdown", (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        this.state.usingTouch = true;
+        this.firePointer = e.pointerId;
+        this.touchFire = true;
+        try { fire.setPointerCapture(e.pointerId); } catch { /* synthetic or already released */ }
+      });
+    }
+    const torpedo = root.querySelector<HTMLElement>("[data-torpedo]");
+    if (torpedo && torpedo.dataset.bound !== "1") {
+      torpedo.dataset.bound = "1";
+      torpedo.addEventListener("pointerdown", (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        this.state.usingTouch = true;
+        this.torpedoPointer = e.pointerId;
+        this.touchTorpedo = true;
+        try { torpedo.setPointerCapture(e.pointerId); } catch { /* synthetic or already released */ }
+      });
+    }
+    if (!stick) {
+      this.paintKnob();
+      return;
+    }
+    if (stick.dataset.bound === "1") {
+      this.paintKnob();
+      return;
+    }
+    stick.dataset.bound = "1";
     stick.addEventListener("pointerdown", (e) => {
       e.preventDefault();
+      e.stopPropagation();
+      if (this.joy.active && e.pointerId !== this.joy.id) return;
       this.state.usingTouch = true;
-      stick.setPointerCapture(e.pointerId);
+      try { stick.setPointerCapture(e.pointerId); } catch { /* synthetic or already released */ }
       const r = stick.getBoundingClientRect();
-      this.joy = { active: true, id: e.pointerId, ox: r.left + r.width / 2, oy: r.top + r.height / 2, x: 0, y: 0 };
-    });
-    stick.addEventListener("pointermove", (e) => {
-      if (!this.joy.active || e.pointerId !== this.joy.id) return;
+      this.joy = {
+        active: true,
+        id: e.pointerId,
+        ox: r.left + r.width / 2,
+        oy: r.top + r.height / 2,
+        x: 0,
+        y: 0,
+      };
       this.updateJoy(e.clientX, e.clientY);
     });
-    const end = (e: PointerEvent) => {
-      if (e.pointerId !== this.joy.id) return;
-      this.joy.active = false;
-      this.joy.x = 0;
-      this.joy.y = 0;
-      if (this.knobEl) this.knobEl.style.transform = "translate(-50%, -50%)";
-    };
-    stick.addEventListener("pointerup", end);
-    stick.addEventListener("pointercancel", end);
+    this.paintKnob();
   }
 
   sample(): InputState {
@@ -140,7 +182,7 @@ export class Input {
     this.pendingAbility = null;
     this.pendingSwap = null;
     this.pendingMute = false;
-    this.touchTorpedo = false;
+    this.touchTorpedo = this.torpedoPointer !== -1;
     return this.state;
   }
 
@@ -160,10 +202,62 @@ export class Input {
     const clamped = Math.min(max, len);
     this.joy.x = (dx / len) * (clamped / max);
     this.joy.y = (dy / len) * (clamped / max);
-    if (this.knobEl) {
-      this.knobEl.style.transform = `translate(calc(-50% + ${(dx / len) * clamped}px), calc(-50% + ${(dy / len) * clamped}px))`;
-    }
+    this.paintKnob(dx, dy, len, clamped);
   }
+
+  private paintKnob(dx = 0, dy = 0, len = 1, clamped = 0): void {
+    if (!this.knobEl) return;
+    if (!this.joy.active) {
+      this.knobEl.style.transform = "translate(-50%, -50%)";
+      return;
+    }
+    this.knobEl.style.transform = `translate(calc(-50% + ${(dx / len) * clamped}px), calc(-50% + ${(dy / len) * clamped}px))`;
+  }
+
+  private releaseStick(pointerId: number): void {
+    if (!this.joy.active || pointerId !== this.joy.id) return;
+    this.joy.active = false;
+    this.joy.id = -1;
+    this.joy.x = 0;
+    this.joy.y = 0;
+    this.paintKnob();
+  }
+
+  private onPointerMove = (e: PointerEvent): void => {
+    if (this.joy.active && e.pointerId === this.joy.id) {
+      e.preventDefault();
+      this.updateJoy(e.clientX, e.clientY);
+    }
+    if (this.canvasTouchId !== null && e.pointerId === this.canvasTouchId) {
+      this.mouseX = e.clientX;
+      this.mouseY = e.clientY;
+    }
+  };
+
+  private onPointerUp = (e: PointerEvent): void => {
+    this.releaseStick(e.pointerId);
+    if (e.pointerId === this.firePointer) {
+      this.firePointer = -1;
+      this.touchFire = false;
+    }
+    if (e.pointerId === this.torpedoPointer) {
+      this.torpedoPointer = -1;
+      this.touchTorpedo = false;
+    }
+    if (this.canvasTouchId !== null && e.pointerId === this.canvasTouchId) {
+      this.canvasTouchId = null;
+    }
+  };
+
+  private onCanvasPointerDown = (e: PointerEvent): void => {
+    if (e.pointerType === "mouse") return;
+    if (this.joy.active || this.firePointer !== -1) return;
+    if (this.canvasTouchId !== null && e.pointerId !== this.canvasTouchId) return;
+    this.state.usingTouch = true;
+    this.canvasTouchId = e.pointerId;
+    this.mouseX = e.clientX;
+    this.mouseY = e.clientY;
+  };
 
   private onKeyDown = (e: KeyboardEvent): void => {
     if (["Space", "Tab", "ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight"].includes(e.code)) e.preventDefault();
@@ -206,16 +300,18 @@ export class Input {
   private onTouchStart = (e: TouchEvent): void => {
     e.preventDefault();
     this.state.usingTouch = true;
+    if (this.joy.active || this.canvasTouchId !== null) return;
     const t = e.changedTouches[0];
     if (!t) return;
+    this.canvasTouchId = t.identifier;
     this.mouseX = t.clientX;
     this.mouseY = t.clientY;
-    if (t.clientX > window.innerWidth * 0.45) this.touchFire = true;
   };
 
   private onTouchMove = (e: TouchEvent): void => {
     e.preventDefault();
-    const t = e.changedTouches[0];
+    if (this.joy.active) return;
+    const t = this.canvasTouchId === null ? e.changedTouches[0] : [...e.changedTouches].find((touch) => touch.identifier === this.canvasTouchId);
     if (!t) return;
     this.mouseX = t.clientX;
     this.mouseY = t.clientY;
@@ -223,6 +319,7 @@ export class Input {
 
   private onTouchEnd = (e: TouchEvent): void => {
     e.preventDefault();
-    this.touchFire = false;
+    const ended = [...e.changedTouches].some((touch) => touch.identifier === this.canvasTouchId);
+    if (ended) this.canvasTouchId = null;
   };
 }

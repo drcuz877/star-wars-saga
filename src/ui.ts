@@ -128,7 +128,7 @@ export function renderMp(error: string): string {
     </section>`;
 }
 
-export function renderLobby(room: RoomSnapshot | null, you: string, isHost: boolean): string {
+export function renderLobby(room: RoomSnapshot | null, you: string, isHost: boolean, status = ""): string {
   const players = (room?.players ?? [])
     .map((p) => {
       const mine = p.you === true || (typeof p.id === "string" && p.id === you);
@@ -143,7 +143,8 @@ export function renderLobby(room: RoomSnapshot | null, you: string, isHost: bool
     <section class="screen">
       <div class="brand"><p>LOBBY</p><h1>ROOM CODE</h1></div>
       <div class="lobby-code">${code}</div>
-      <div class="player-list">${players || "<p class='help'>Waiting for the server…</p>"}</div>
+      <p class="help">${escapeHtml(status || (room ? ((room.players.length > 1) ? "Partner joined" : "Waiting for partner") : "Waiting for the room…"))}</p>
+      <div class="player-list">${players || "<p class='help'>Waiting for partner…</p>"}</div>
       <div class="squad-pick">${picks}</div>
       <div class="lobby-actions">
         <button class="ghost" data-action="leave">LEAVE</button>
@@ -177,14 +178,80 @@ export function renderGroundHud(hud: GroundHud, muted: boolean): string {
       <button class="mute-btn" data-action="mute">${muted ? "MUTED" : "SOUND"}</button>
       <div class="hud-top">
         <div class="portraits">${portraits}</div>
-        <div class="banner"><div class="act">${escapeHtml(hud.banner)}</div><div class="obj">${escapeHtml(hud.objective)}</div></div>
+        <div class="banner"><div class="act">${escapeHtml(hud.banner)}</div><div class="obj">${escapeHtml(hud.objectiveLine || hud.objective)}</div></div>
         <div class="chip">${escapeHtml(hud.counter)}</div>
       </div>
+      <div class="objective-banner">${escapeHtml(hud.objectiveLine || hud.objective)}</div>
       <div class="stick" data-stick><div class="knob" data-knob></div></div>
-      <div class="touch-actions"><button class="touch-btn" data-fire>FIRE</button></div>
+      <div class="touch-actions">
+        <button class="touch-btn" data-fire>FIRE</button>
+      </div>
+      ${hud.assist ? `<button class="touch-btn assist-btn" data-action="assist" data-assist data-swap="${hud.assist.swap}" data-ability="${hud.assist.ability}">${escapeHtml(hud.assist.label)}</button>` : ""}
       <div class="abilities">${abilities}</div>
       ${hud.message ? `<div class="overlay-msg">${escapeHtml(hud.message)}</div>` : ""}
     </div>`;
+}
+
+export function patchGroundHud(root: HTMLElement, hud: GroundHud, muted: boolean): boolean {
+  const host = root.querySelector(".hud");
+  if (!host) return false;
+  const mute = host.querySelector(".mute-btn");
+  if (mute) mute.textContent = muted ? "MUTED" : "SOUND";
+  const act = host.querySelector(".banner .act");
+  const obj = host.querySelector(".banner .obj");
+  const line = host.querySelector(".objective-banner");
+  const chip = host.querySelector(".chip");
+  if (act) act.textContent = hud.banner;
+  if (obj) obj.textContent = hud.objectiveLine || hud.objective;
+  if (line) line.textContent = hud.objectiveLine || hud.objective;
+  if (chip) chip.textContent = hud.counter;
+  hud.portraits.forEach((p, i) => {
+    const btn = host.querySelector<HTMLElement>(`.portrait[data-swap="${i}"]`);
+    if (!btn) return;
+    btn.classList.toggle("active", p.active);
+    btn.querySelectorAll(".hpbar span").forEach((pip, n) => {
+      pip.classList.toggle("on", p.hp / p.maxHp > n / 6);
+    });
+  });
+  const abilities = host.querySelector(".abilities");
+  if (abilities) {
+    hud.abilities.forEach((a, i) => {
+      const btn = abilities.querySelector<HTMLElement>(`[data-ability="${i}"]`);
+      if (!btn) return;
+      const pct = a.max <= 0 ? 0 : (a.cd / a.max) * 100;
+      const key = btn.querySelector(".k");
+      const icon = btn.querySelector(".ic");
+      const label = btn.querySelector(".lb");
+      const cd = btn.querySelector<HTMLElement>(".cd");
+      if (key) key.textContent = a.key;
+      if (icon) icon.textContent = a.icon;
+      if (label) label.textContent = a.short;
+      if (cd) cd.style.setProperty("--p", `${pct}%`);
+    });
+  }
+  const existing = host.querySelector<HTMLElement>("[data-assist]");
+  if (hud.assist) {
+    if (existing) {
+      existing.textContent = hud.assist.label;
+      existing.dataset.swap = String(hud.assist.swap);
+      existing.dataset.ability = String(hud.assist.ability);
+    } else {
+      host.insertAdjacentHTML(
+        "beforeend",
+        `<button class="touch-btn assist-btn" data-action="assist" data-assist data-swap="${hud.assist.swap}" data-ability="${hud.assist.ability}">${escapeHtml(hud.assist.label)}</button>`,
+      );
+    }
+  } else if (existing) {
+    existing.remove();
+  }
+  const overlay = host.querySelector(".overlay-msg");
+  if (hud.message) {
+    if (overlay) overlay.textContent = hud.message;
+    else host.insertAdjacentHTML("beforeend", `<div class="overlay-msg">${escapeHtml(hud.message)}</div>`);
+  } else if (overlay) {
+    overlay.remove();
+  }
+  return true;
 }
 
 export function renderTrenchHud(hud: TrenchHud, muted: boolean): string {
@@ -200,6 +267,7 @@ export function renderTrenchHud(hud: TrenchHud, muted: boolean): string {
     <div class="trench-hud">
       <button class="mute-btn" data-action="mute">${muted ? "MUTED" : "SOUND"}</button>
       <div class="tl">MISSION: TRENCH RUN<br/>TARGET: DEATH STAR</div>
+      <div class="objective-banner">${escapeHtml(hud.objectiveLine)}</div>
       <div class="tc"><div class="compass"><i style="left:${50 + hud.heading}%"></i></div></div>
       <div class="tr">SCORE ${hud.score.toString().padStart(6, "0")}<br/>TIME ${mm}:${ss}</div>
       <div class="ml">SHIELD ${Math.round(hud.shield)}%<div class="shields">${shields}</div></div>
@@ -215,6 +283,44 @@ export function renderTrenchHud(hud: TrenchHud, muted: boolean): string {
       </div>
       ${hud.message ? `<div class="overlay-msg">${escapeHtml(hud.message)}</div>` : ""}
     </div>`;
+}
+
+export function patchTrenchHud(root: HTMLElement, hud: TrenchHud, muted: boolean): boolean {
+  const host = root.querySelector(".trench-hud");
+  if (!host) return false;
+  const mute = host.querySelector(".mute-btn");
+  if (mute) mute.textContent = muted ? "MUTED" : "SOUND";
+  const line = host.querySelector(".objective-banner");
+  if (line) line.textContent = hud.objectiveLine;
+  const score = host.querySelector(".tr");
+  if (score) {
+    const mm = Math.floor(hud.time / 60).toString().padStart(2, "0");
+    const ss = Math.floor(hud.time % 60).toString().padStart(2, "0");
+    score.innerHTML = `SCORE ${hud.score.toString().padStart(6, "0")}<br/>TIME ${mm}:${ss}`;
+  }
+  const shield = host.querySelector(".ml");
+  if (shield) {
+    const pips = Array.from({ length: 10 }, (_, i) => `<b class="${hud.shield > i * 10 ? "on" : ""}"></b>`).join("");
+    shield.innerHTML = `SHIELD ${Math.round(hud.shield)}%<div class="shields">${pips}</div>`;
+  }
+  const torp = host.querySelector(".mr");
+  if (torp) torp.innerHTML = `PROTON TORPEDO<br/>${String(hud.torpedoes).padStart(2, "0")}/06<div class="torp-icon"></div>`;
+  const speed = host.querySelector(".bc");
+  if (speed) {
+    const pips = Array.from({ length: 8 }, (_, i) => `<b class="${hud.speed > i * 8 ? "on" : ""}"></b>`).join("");
+    speed.innerHTML = `SPEED<div class="speedbar">${pips}</div>`;
+  }
+  const distEl = host.querySelector(".br");
+  if (distEl) distEl.innerHTML = `TARGETING COMPUTER ${hud.locked ? "LOCKED" : "STANDBY"}<br/>DISTANCE ${Math.round(hud.distance)}m`;
+  const compass = host.querySelector<HTMLElement>(".compass i");
+  if (compass) compass.style.left = `${50 + hud.heading}%`;
+  host.querySelector(".reticle")?.classList.toggle("lock", hud.locked);
+  const overlay = host.querySelector(".overlay-msg");
+  if (hud.message) {
+    if (overlay) overlay.textContent = hud.message;
+    else host.insertAdjacentHTML("beforeend", `<div class="overlay-msg">${escapeHtml(hud.message)}</div>`);
+  } else if (overlay) overlay.remove();
+  return true;
 }
 
 export function renderResult(title: string, body: string, nextLabel: string, nextAction: string): string {

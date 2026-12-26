@@ -21,6 +21,8 @@ import {
   renderResult,
   renderTitle,
   renderTrenchHud,
+  patchGroundHud,
+  patchTrenchHud,
   type Screen,
 } from "./ui";
 
@@ -80,7 +82,7 @@ function paintUi(): void {
   else if (screen === "brief") ui.innerHTML = renderBrief(squad);
   else if (screen === "freeplay") ui.innerHTML = renderFreePlay(save, freeAct, freeHero);
   else if (screen === "mp") ui.innerHTML = renderMp(mpError);
-  else if (screen === "lobby") ui.innerHTML = renderLobby(net.room, net.playerId, net.role === "host");
+  else if (screen === "lobby") ui.innerHTML = renderLobby(net.room, net.playerId, net.role === "host", net.lobbyStatus || net.lastError);
   else if (screen === "ground" && ground) ui.innerHTML = renderGroundHud(ground.hud(), save.muted);
   else if (screen === "trench" && trench) ui.innerHTML = renderTrenchHud(trench.hud(), save.muted);
   else if (screen === "result") ui.innerHTML = renderResult(resultTitle, resultBody, resultNext, resultAction);
@@ -146,7 +148,11 @@ ui.addEventListener("click", (e) => {
     if (isCharacterId(id)) net.send({ type: "pick", characterId: id });
   }
   if (action === "mp-start") net.send({ type: "start" });
-  if (action === "swap") ground?.setActive(Number(t.dataset.i ?? 0));
+  if (action === "swap") ground?.setActive(Number(t.dataset.i ?? t.dataset.swap ?? 0));
+  if (action === "assist") {
+    ground?.setActive(Number(t.dataset.swap ?? 0));
+    if (t.dataset.ability !== undefined) input.setAbility(Number(t.dataset.ability));
+  }
   if (action === "ability") input.setAbility(Number(t.dataset.i ?? 0));
   if (action === "next-act") startAct((act + 1) as 1 | 2 | 3);
   if (action === "retry") startAct(act);
@@ -196,6 +202,7 @@ net.on((msg) => {
   }
   if (msg.type === "snap" && net.role === "guest") {
     if (ground && msg.ground) ground.applySnapshot(msg.ground as Parameters<GroundMission["applySnapshot"]>[0]);
+    if (trench && msg.trench) trench.applySnapshot(msg.trench as Parameters<TrenchRun["applySnapshot"]>[0]);
   }
 });
 
@@ -283,6 +290,8 @@ function loop(now: number): void {
       net.send({ type: "input", input: sample });
       ground.followCam(dt);
     } else {
+      const guest = net.takeGuestInput();
+      if (guest) ground.guestInput = guest;
       ground.update(dt, sample, w, h);
       if (net.role === "host") net.send({ type: "snap", ground: ground.snapshot() });
     }
@@ -291,19 +300,24 @@ function loop(now: number): void {
     hudAcc += dt;
     if (hudAcc > 0.12) {
       hudAcc = 0;
-      ui.innerHTML = renderGroundHud(ground.hud(), save.muted);
+      if (!patchGroundHud(ui, ground.hud(), save.muted)) ui.innerHTML = renderGroundHud(ground.hud(), save.muted);
       input.bindTouchUi(ui);
     }
     if (ground.won) finishAct(true);
     if (ground.lost) finishAct(false);
   } else if (screen === "trench" && trench && trenchView) {
-    trench.update(dt, sample);
+    if (net.role === "guest") {
+      net.send({ type: "input", input: sample });
+    } else {
+      trench.update(dt, sample);
+      if (net.role === "host") net.send({ type: "snap", trench: trench.snapshot() });
+    }
     trenchView.sync(trench, dt);
     gl.render(trenchView.scene, trenchView.camera);
     hudAcc += dt;
     if (hudAcc > 0.1) {
       hudAcc = 0;
-      ui.innerHTML = renderTrenchHud(trench.hud(), save.muted);
+      if (!patchTrenchHud(ui, trench.hud(), save.muted)) ui.innerHTML = renderTrenchHud(trench.hud(), save.muted);
       input.bindTouchUi(ui);
     }
     trenchView.drawRadar(trench);

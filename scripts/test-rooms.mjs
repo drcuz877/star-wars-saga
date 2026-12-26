@@ -22,22 +22,24 @@ const health = await fetch(base + "/api/health").then((r) => r.json());
 if (!health.ok) throw new Error("health failed");
 
 const host = new WebSocket(wsUrl);
+const hostWelcome = once(host, "welcome");
 await new Promise((res, rej) => {
   host.on("open", res);
   host.on("error", rej);
 });
-await once(host, "welcome");
+await hostWelcome;
 host.send(JSON.stringify({ type: "create", name: "Host" }));
 const created = await once(host, "room");
 const code = created.room.code;
 if (!/^[A-Z0-9]{4}$/.test(code)) throw new Error("bad code " + code);
 
 const guest = new WebSocket(wsUrl);
+const guestWelcome = once(guest, "welcome");
 await new Promise((res, rej) => {
   guest.on("open", res);
   guest.on("error", rej);
 });
-await once(guest, "welcome");
+await guestWelcome;
 guest.send(JSON.stringify({ type: "join", code, name: "Guest" }));
 const joined = await once(guest, "room");
 if (joined.room.players.length !== 2) throw new Error("join failed");

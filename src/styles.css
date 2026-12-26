@@ -11,9 +11,9 @@
   font-family: "Trebuchet MS", "Segoe UI", sans-serif;
 }
 
-* { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
-html, body, #app { margin: 0; width: 100%; height: 100%; overflow: hidden; background: var(--bg); color: var(--text); }
-#game { position: absolute; inset: 0; width: 100%; height: 100%; display: block; touch-action: none; }
+* { box-sizing: border-box; -webkit-tap-highlight-color: transparent; -webkit-user-select: none; user-select: none; }
+html, body, #app { margin: 0; width: 100%; height: 100%; overflow: hidden; background: var(--bg); color: var(--text); touch-action: none; }
+#game { position: absolute; inset: 0; width: 100%; height: 100%; display: block; touch-action: none; -webkit-user-select: none; user-select: none; }
 #ui { position: absolute; inset: 0; pointer-events: none; }
 #ui .interactive, #ui button, #ui input, #ui .card, #ui .portrait, #ui .ability, #ui .stick, #ui .touch-btn { pointer-events: auto; }
 
@@ -105,6 +105,19 @@ button:hover:not(:disabled) { filter: brightness(1.08); }
 .banner .act { color: var(--gold); letter-spacing: 0.14em; font-size: clamp(11px, 2.4vw, 15px); font-weight: 800; }
 .banner .obj { margin-top: 4px; color: var(--cyan); font-size: 12px; letter-spacing: 0.12em; }
 .banner .obj::before { content: "◆ "; }
+.hud .banner .obj { display: none; }
+.objective-banner {
+  position: absolute; left: 50%; top: max(58px, calc(env(safe-area-inset-top) + 50px));
+  transform: translateX(-50%); max-width: min(560px, 92vw); padding: 8px 12px;
+  background: rgba(4, 8, 16, 0.88); border: 1px solid rgba(245, 215, 110, 0.7);
+  color: #fff4c4; font-weight: 800; letter-spacing: 0.04em; text-align: center;
+  font-size: clamp(12px, 3.4vw, 16px); border-radius: 10px; pointer-events: none;
+  text-shadow: 0 1px 0 #000; z-index: 6;
+}
+.assist-btn {
+  position: absolute; left: 50%; transform: translateX(-50%);
+  bottom: 118px; min-width: 220px; z-index: 7;
+}
 .chip {
   pointer-events: none; border: 1px solid var(--line); background: var(--panel); color: var(--cyan);
   border-radius: 999px; padding: 8px 10px; font-size: 11px; letter-spacing: 0.08em; white-space: nowrap;
@@ -129,6 +142,7 @@ button:hover:not(:disabled) { filter: brightness(1.08); }
   position: absolute; left: 16px; bottom: max(18px, env(safe-area-inset-bottom));
   width: 118px; height: 118px; border-radius: 50%; border: 1px solid var(--line);
   background: rgba(8,12,22,0.45); pointer-events: auto; display: none;
+  touch-action: none; -webkit-user-select: none; user-select: none;
 }
 .knob {
   position: absolute; left: 50%; top: 50%; width: 52px; height: 52px; border-radius: 50%;
@@ -196,7 +210,13 @@ input.code {
     position: absolute; right: 148px; bottom: max(22px, env(safe-area-inset-bottom));
     display: flex; flex-direction: column; gap: 8px; pointer-events: auto;
   }
-  .touch-btn { min-width: 74px; }
+  .touch-btn { min-width: 74px; touch-action: none; -webkit-user-select: none; user-select: none; }
+  .assist-btn {
+    display: block; position: absolute; left: 50%; transform: translateX(-50%);
+    bottom: max(148px, calc(env(safe-area-inset-bottom) + 140px));
+    min-width: min(240px, 70vw); max-width: 78vw; font-size: 12px; line-height: 1.2;
+    padding: 8px 10px; white-space: normal; z-index: 7;
+  }
   .portrait { width: 50px; }
   .portrait .face { width: 42px; height: 42px; }
   .hud-top { right: 112px; }
@@ -204,6 +224,8 @@ input.code {
 
 @media (orientation: landscape) and (max-height: 500px) {
   .hud-top { top: 6px; }
+  .objective-banner { top: 8px; max-width: min(420px, 58vw); font-size: 12px; padding: 6px 10px; }
+  .assist-btn { bottom: 108px; }
   .abilities { bottom: 10px; }
   .touch-actions { right: 168px; bottom: 14px; }
   .stick { width: 96px; height: 96px; bottom: 10px; }
@@ -215,6 +237,7 @@ input.code {
 
 @media (orientation: portrait) and (max-width: 700px) {
   .hud-top { flex-wrap: wrap; right: 8px; top: 52px; }
+  .objective-banner { top: max(108px, calc(env(safe-area-inset-top) + 96px)); }
   .banner { order: -1; width: 100%; padding-right: 0; }
   .chip { order: 3; }
   .abilities { right: 8px; bottom: 168px; }

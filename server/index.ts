@@ -20,7 +20,7 @@ const CSP = [
   "script-src 'self'",
   "style-src 'self' 'unsafe-inline'",
   "img-src 'self' data:",
-  "connect-src 'self' ws: wss:",
+  "connect-src 'self' ws: wss: https://0.peerjs.com wss://0.peerjs.com https://*.peerjs.com wss://*.peerjs.com",
   "font-src 'self'",
   "object-src 'none'",
   "base-uri 'self'",

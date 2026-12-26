@@ -43,16 +43,27 @@ export class GroundRenderer {
   private sun: THREE.DirectionalLight | null = null;
   private placard: THREE.Mesh | null = null;
   private wallSigns: THREE.Mesh[] = [];
+  private waypoint: THREE.Group | null = null;
+  private lockRing: THREE.Mesh | null = null;
+  private highlightRing: THREE.Mesh | null = null;
+  private viewW = 1280;
+  private viewH = 800;
 
   constructor() {
     this.camera = new THREE.PerspectiveCamera(40, 1, 0.1, 140);
     this.scene.add(this.root);
     this.scene.background = new THREE.Color("#070b12");
-    this.scene.fog = new THREE.Fog("#070b12", 26, 70);
+    this.scene.fog = new THREE.Fog("#070b12", 36, 96);
   }
 
   resize(w: number, h: number): void {
+    this.viewW = w;
+    this.viewH = h;
     this.camera.aspect = w / Math.max(1, h);
+    const portrait = w < h;
+    const compact = Math.min(w, h) <= 500 || w <= 900;
+    this.camera.fov = portrait ? 68 : compact ? 58 : 42;
+    this.camera.far = 180;
     this.camera.updateProjectionMatrix();
   }
 
@@ -87,12 +98,13 @@ export class GroundRenderer {
       else this.focus.lerp(target, Math.min(1, dt * 7));
     }
     const portrait = this.camera.aspect < 0.85;
-    const cam = new THREE.Vector3(this.focus.x + (portrait ? 7.4 : 5.6), portrait ? 9.4 : 7.4, this.focus.z + (portrait ? 7.6 : 5.8));
-    cam.x = THREE.MathUtils.clamp(cam.x, 2.3, game.w - 2.3);
-    cam.z = THREE.MathUtils.clamp(cam.z, 2.3, game.h - 2.3);
-    if (Math.hypot(cam.x - this.focus.x, cam.z - this.focus.z) < 4.4) cam.y = 7.8;
+    const compact = Math.min(this.viewW, this.viewH) <= 500 || this.viewW <= 900;
+    const dist = portrait ? 10.6 : compact ? 8.8 : 5.6;
+    const height = portrait ? 8.3 : compact ? 7.7 : 7.4;
+    const cam = new THREE.Vector3(this.focus.x + dist, height, this.focus.z + dist * 0.96);
     this.camera.position.copy(cam);
     this.camera.lookAt(this.focus.x - 0.15, 1.15, this.focus.z - 0.25);
+    this.syncGuides(game);
     if (this.placard) {
       const portrait = this.camera.aspect < 0.85;
       const short = this.camera.aspect > 1.9;
@@ -581,6 +593,68 @@ export class GroundRenderer {
     return group;
   }
 
+  private syncGuides(game: GroundMission): void {
+    const hud = game.hud();
+    const hero = game.actors.find((a) => a.id === `p${game.active}`) ?? game.actors[0];
+    if (!this.waypoint) {
+      this.waypoint = new THREE.Group();
+      const shaft = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.11, 0.11, 1.45, 8),
+        new THREE.MeshStandardMaterial({ color: "#f5d76e", emissive: "#f5d76e", emissiveIntensity: 1.8 }),
+      );
+      shaft.rotation.z = Math.PI / 2;
+      shaft.position.x = 0.45;
+      const head = new THREE.Mesh(
+        new THREE.ConeGeometry(0.32, 0.62, 10),
+        new THREE.MeshStandardMaterial({ color: "#ffe9a0", emissive: "#f5d76e", emissiveIntensity: 2 }),
+      );
+      head.rotation.z = -Math.PI / 2;
+      head.position.x = 1.35;
+      this.waypoint.add(shaft, head);
+      this.root.add(this.waypoint);
+    }
+    if (!this.lockRing) {
+      this.lockRing = new THREE.Mesh(
+        new THREE.RingGeometry(0.42, 0.58, 28),
+        new THREE.MeshBasicMaterial({ color: "#ff5a4a", transparent: true, opacity: 0.9, side: THREE.DoubleSide }),
+      );
+      this.lockRing.rotation.x = -Math.PI / 2;
+      this.root.add(this.lockRing);
+    }
+    if (!this.highlightRing) {
+      this.highlightRing = new THREE.Mesh(
+        new THREE.RingGeometry(0.62, 0.82, 28),
+        new THREE.MeshBasicMaterial({ color: "#7ee7ff", transparent: true, opacity: 0.85, side: THREE.DoubleSide }),
+      );
+      this.highlightRing.rotation.x = -Math.PI / 2;
+      this.root.add(this.highlightRing);
+    }
+    if (hero && hud.waypoint) {
+      const dx = hud.waypoint.x - hero.x;
+      const dy = hud.waypoint.y - hero.y;
+      this.waypoint.visible = Math.hypot(dx, dy) > 1.1;
+      this.waypoint.position.set(hero.x, 2.85, hero.y);
+      this.waypoint.rotation.y = Math.atan2(dx, dy) - Math.PI / 2;
+    } else {
+      this.waypoint.visible = false;
+    }
+    if (hud.lock) {
+      this.lockRing.visible = true;
+      this.lockRing.position.set(hud.lock.x, 0.08, hud.lock.y);
+    } else {
+      this.lockRing.visible = false;
+    }
+    const mark = game.missionGuide().highlight;
+    if (mark) {
+      this.highlightRing.visible = true;
+      this.highlightRing.position.set(mark.x, 0.07, mark.y);
+      const pulse = 0.92 + Math.sin(game.time * 5) * 0.08;
+      this.highlightRing.scale.setScalar(pulse);
+    } else {
+      this.highlightRing.visible = false;
+    }
+  }
+
   private syncObjectives(game: GroundMission): void {
     game.terminals.forEach((term, i) => {
       const mesh = this.terminals[i];
@@ -608,6 +682,9 @@ export class GroundRenderer {
     this.sun = null;
     this.placard = null;
     this.wallSigns = [];
+    this.waypoint = null;
+    this.lockRing = null;
+    this.highlightRing = null;
     while (this.root.children.length) {
       const child = this.root.children[0]!;
       this.root.remove(child);

@@ -14,6 +14,7 @@ export interface TrenchHud {
   won: boolean;
   lost: boolean;
   message: string;
+  objectiveLine: string;
 }
 
 interface Bolt {
@@ -226,6 +227,77 @@ export class TrenchRun {
       won: this.won,
       lost: this.lost,
       message: this.message,
+      objectiveLine: this.locked
+        ? "Locked on — fire a proton torpedo"
+        : this.distance < 2200
+          ? "Center the X-Wing to lock the exhaust port"
+          : "Fly the trench, dodge fire, and clear turrets",
     };
+  }
+
+  snapshot(): unknown {
+    return {
+      x: this.x,
+      y: this.y,
+      vx: this.vx,
+      vy: this.vy,
+      shield: this.shield,
+      torpedoes: this.torpedoes,
+      score: this.score,
+      time: this.time,
+      distance: this.distance,
+      speed: this.speed,
+      heading: this.heading,
+      locked: this.locked,
+      won: this.won,
+      lost: this.lost,
+      message: this.message,
+      bolts: this.bolts,
+      foes: this.foes,
+      sparks: this.sparks,
+      wingmen: this.wingmen,
+    };
+  }
+
+  applySnapshot(data: {
+    x: number;
+    y: number;
+    vx: number;
+    vy: number;
+    shield: number;
+    torpedoes: number;
+    score: number;
+    time: number;
+    distance: number;
+    speed: number;
+    heading: number;
+    locked: boolean;
+    won: boolean;
+    lost: boolean;
+    message: string;
+    bolts: Bolt[];
+    foes: Foe[];
+    sparks: Spark[];
+    wingmen: { x: number; y: number }[];
+  }): void {
+    this.x = data.x;
+    this.y = data.y;
+    this.vx = data.vx;
+    this.vy = data.vy;
+    this.shield = data.shield;
+    this.torpedoes = data.torpedoes;
+    this.score = data.score;
+    this.time = data.time;
+    this.distance = data.distance;
+    this.speed = data.speed;
+    this.heading = data.heading;
+    this.locked = data.locked;
+    this.won = data.won;
+    this.lost = data.lost;
+    this.message = data.message;
+    this.bolts = data.bolts;
+    this.foes = data.foes;
+    this.sparks = data.sparks;
+    this.wingmen = data.wingmen;
   }
 }

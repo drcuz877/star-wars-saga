@@ -10,12 +10,16 @@ export type Tile = 0 | 1 | 2 | 3 | 4 | 5 | 6;
 export interface GroundHud {
   banner: string;
   objective: string;
+  objectiveLine: string;
   counter: string;
   message: string;
   won: boolean;
   lost: boolean;
   portraits: { id: CharacterId; hp: number; maxHp: number; active: boolean; down: boolean }[];
   abilities: { name: string; short: string; key: string; cd: number; max: number; icon: string }[];
+  assist: { label: string; swap: number; ability: number } | null;
+  waypoint: { x: number; y: number } | null;
+  lock: { x: number; y: number } | null;
 }
 
 export interface Actor {
@@ -105,6 +109,9 @@ export class GroundMission {
   objective: string;
   aimProjector: ((sx: number, sy: number, viewW: number, viewH: number) => { x: number; y: number }) | null = null;
   moveProjector: ((mx: number, my: number) => { x: number; y: number }) | null = null;
+  lockId: string | null = null;
+  lockT = 0;
+  guestInput: InputState | null = null;
 
   constructor(act: 1 | 2, squad: CharacterId[], banner: string, objective: string) {
     this.act = act;
@@ -311,6 +318,8 @@ export class GroundMission {
     if (this.won || this.lost) return;
     this.time += dt;
     this.senseT = Math.max(0, this.senseT - dt);
+    this.lockT = Math.max(0, this.lockT - dt);
+    if (this.lockT <= 0) this.lockId = null;
     this.spawnT -= dt;
     this.message = "";
 
@@ -322,6 +331,15 @@ export class GroundMission {
     if (input.ability !== null) this.cast(player, input.ability);
     if (input.firing && player.attackCd <= 0) this.basicAttack(player, input, viewW, viewH);
 
+    const guest = this.guestInput;
+    this.guestInput = null;
+    const partner = this.actors.find((a) => a.id === "p1");
+    if (guest && partner && !partner.down) {
+      this.controlHero(partner, guest, dt, viewW, viewH);
+      if (guest.ability !== null) this.cast(partner, guest.ability);
+      if (guest.firing && partner.attackCd <= 0) this.basicAttack(partner, guest, viewW, viewH);
+    }
+
     for (const a of this.actors) {
       a.cd = a.cd.map((c) => Math.max(0, c - dt));
       a.stun = Math.max(0, a.stun - dt);
@@ -329,7 +347,7 @@ export class GroundMission {
       a.invuln = Math.max(0, a.invuln - dt);
       a.buff = Math.max(0, a.buff - dt);
       a.attackCd = Math.max(0, a.attackCd - dt);
-      if (a.kind === "hero" && !a.controlled && !a.down) this.aiHero(a, dt);
+      if (a.kind === "hero" && !a.controlled && !a.down && !(guest && a.id === "p1")) this.aiHero(a, dt);
       if (a.team === "empire" && !a.down) this.aiEnemy(a, dt);
     }
 
@@ -361,8 +379,61 @@ export class GroundMission {
     if (a.down || a.stun > 0) return;
     const world = this.screenMoveToWorld(input.moveX, input.moveY);
     this.tryMove(a, world.x * a.speed * dt, world.y * a.speed * dt);
-    const aim = this.screenToWorld(input.aimX, input.aimY, viewW, viewH);
-    a.facing = Math.atan2(aim.y - a.y, aim.x - a.x);
+    const moving = Math.hypot(input.moveX, input.moveY) > 0.18;
+    const locked = this.lockedEnemy();
+    if (input.firing) {
+      this.acquireLock(a);
+      const target = this.lockedEnemy();
+      if (target) a.facing = Math.atan2(target.y - a.y, target.x - a.x);
+      else if (!input.usingTouch) {
+        const aim = this.screenToWorld(input.aimX, input.aimY, viewW, viewH);
+        a.facing = Math.atan2(aim.y - a.y, aim.x - a.x);
+      } else if (moving) {
+        a.facing = Math.atan2(world.y, world.x);
+      }
+      return;
+    }
+    if (locked && this.lockT > 0) {
+      a.facing = Math.atan2(locked.y - a.y, locked.x - a.x);
+      return;
+    }
+    if (moving) {
+      a.facing = Math.atan2(world.y, world.x);
+      return;
+    }
+    if (!input.usingTouch) {
+      const aim = this.screenToWorld(input.aimX, input.aimY, viewW, viewH);
+      a.facing = Math.atan2(aim.y - a.y, aim.x - a.x);
+    }
+  }
+
+  private acquireLock(a: Actor): Actor | undefined {
+    const enemy = this.nearestEnemyInRange(a, 16);
+    if (!enemy) return undefined;
+    this.lockId = enemy.id;
+    this.lockT = 1.35;
+    a.facing = Math.atan2(enemy.y - a.y, enemy.x - a.x);
+    return enemy;
+  }
+
+  lockedEnemy(): Actor | undefined {
+    if (!this.lockId) return undefined;
+    const enemy = this.actors.find((e) => e.id === this.lockId && !e.down && e.team === "empire");
+    return enemy;
+  }
+
+  private nearestEnemyInRange(a: Actor, range: number): Actor | undefined {
+    let best: Actor | undefined;
+    let bestD = range;
+    for (const e of this.actors) {
+      if (e.team === a.team || e.down || e.kind === "leia") continue;
+      const d = dist(a.x, a.y, e.x, e.y);
+      if (d < bestD) {
+        bestD = d;
+        best = e;
+      }
+    }
+    return best;
   }
 
   private screenMoveToWorld(mx: number, my: number): { x: number; y: number } {
@@ -466,24 +537,33 @@ export class GroundMission {
   private basicAttack(a: Actor, input: InputState | null, viewW: number, viewH: number): void {
     if (a.down) return;
     const def = a.charId ? CHARACTERS[a.charId] : null;
-    if (input) {
+    if (input) this.acquireLock(a);
+    else if (input === null) {
+      const enemy = this.nearestEnemy(a);
+      if (enemy) a.facing = Math.atan2(enemy.y - a.y, enemy.x - a.x);
+    }
+    if (input && !this.lockedEnemy() && !input.usingTouch) {
       const aim = this.screenToWorld(input.aimX, input.aimY, viewW, viewH);
       a.facing = Math.atan2(aim.y - a.y, aim.x - a.x);
     }
+    const assist = this.lockedEnemy();
     if (!def || def.weapon === "saber") {
-      this.melee(a, 18, 1.35);
+      this.melee(a, 18, 1.7);
       a.attackCd = 0.38;
       audio.saber();
     } else if (def.weapon === "bowcaster") {
-      this.fire(a, a.x + Math.cos(a.facing) * 8, a.y + Math.sin(a.facing) * 8, 16, "#ffb347", false);
+      const tx = assist ? assist.x : a.x + Math.cos(a.facing) * 8;
+      const ty = assist ? assist.y : a.y + Math.sin(a.facing) * 8;
+      this.fire(a, tx, ty, 16, "#ffb347", false);
       a.attackCd = 0.48;
       audio.bowcaster();
     } else if (def.weapon === "droid") {
-      if (a.charId === "r2") this.cast(a, 0);
-      else this.cast(a, 0);
+      this.cast(a, 0);
       a.attackCd = 0.3;
     } else {
-      this.fire(a, a.x + Math.cos(a.facing) * 8, a.y + Math.sin(a.facing) * 8, 12, "#ff5a5a", false);
+      const tx = assist ? assist.x : a.x + Math.cos(a.facing) * 8;
+      const ty = assist ? assist.y : a.y + Math.sin(a.facing) * 8;
+      this.fire(a, tx, ty, 12, "#ff5a5a", false);
       a.attackCd = 0.28;
       audio.blaster();
     }
@@ -618,7 +698,7 @@ export class GroundMission {
       const ang = Math.atan2(e.y - a.y, e.x - a.x);
       let diff = Math.abs(ang - a.facing);
       while (diff > Math.PI) diff -= Math.PI * 2;
-      if (Math.abs(diff) < 1.1) {
+      if (Math.abs(diff) < 1.75) {
         this.hurt(e, dmg + (a.buff > 0 ? 6 : 0), a);
         this.burst(e.x, e.y, "#9be7ff", "spark");
       }
@@ -639,6 +719,11 @@ export class GroundMission {
   }
 
   private fire(a: Actor, tx: number, ty: number, dmg: number, color: string, reflectable: boolean): void {
+    const lock = a.controlled ? this.lockedEnemy() : undefined;
+    if (lock) {
+      tx = tx * 0.28 + lock.x * 0.72;
+      ty = ty * 0.28 + lock.y * 0.72;
+    }
     const n = norm(tx - a.x, ty - a.y);
     this.shots.push({
       x: a.x,
@@ -828,16 +913,96 @@ export class GroundMission {
       if (sliced >= 3 && !this.leiaRescued) counter = "RESCUE PRINCESS LEIA";
       if (this.leiaRescued) counter = "ESCAPE THE BLOCK";
     }
+    const guide = this.missionGuide();
+    const lock = this.lockedEnemy();
     return {
       banner: this.banner,
       objective: this.objective,
+      objectiveLine: guide.line,
       counter,
       message: this.message,
       won: this.won,
       lost: this.lost,
       portraits,
       abilities,
+      assist: guide.assist,
+      waypoint: guide.waypoint,
+      lock: lock ? { x: lock.x, y: lock.y } : null,
     };
+  }
+
+  missionGuide(): {
+    line: string;
+    waypoint: { x: number; y: number } | null;
+    assist: { label: string; swap: number; ability: number } | null;
+    highlight: { x: number; y: number; kind: "terminal" | "door" | "cell" | "enemy" } | null;
+  } {
+    const hero = this.hero();
+    if (this.act === 1) {
+      const terminal = this.terminals.find((t) => !t.done);
+      if (terminal) {
+        return {
+          line: "1/3: Use R2-D2 to slice the hangar tractor beam",
+          waypoint: { x: terminal.x + 0.5, y: terminal.y + 0.5 },
+          assist: this.assistFor(["r2", "c3po"], "Tap to swap to R2-D2 & Slice", 0),
+          highlight: { x: terminal.x + 0.5, y: terminal.y + 0.5, kind: "terminal" },
+        };
+      }
+      if (this.vaderHold > 0 || this.actors.some((a) => a.kind === "vader" && !a.down)) {
+        const vader = this.actors.find((a) => a.kind === "vader" && !a.down);
+        return {
+          line: `2/3: Hold off Darth Vader${this.vaderHold > 0 ? ` (${Math.ceil(this.vaderHold)}s)` : ""}`,
+          waypoint: vader ? { x: vader.x, y: vader.y } : { x: hero.x, y: hero.y },
+          assist: this.assistFor(["luke", "obiwan"], "Tap to swap to a Jedi & Fight", 0),
+          highlight: vader ? { x: vader.x, y: vader.y, kind: "enemy" } : null,
+        };
+      }
+      return {
+        line: this.doorOpen ? "3/3: Reach the hangar corridor" : "2/3: Clear the hangar and hold the line",
+        waypoint: { x: this.w - 2.2, y: 13 },
+        assist: null,
+        highlight: { x: this.w - 1.5, y: 13, kind: "door" },
+      };
+    }
+    const open = this.terminals.filter((t) => !t.done);
+    if (open.length) {
+      const terminal = open.slice().sort((a, b) => dist(hero.x, hero.y, a.x, a.y) - dist(hero.x, hero.y, b.x, b.y))[0]!;
+      const sliced = this.terminals.length - open.length;
+      return {
+        line: `1/3: Slice detention terminals (${sliced}/3)`,
+        waypoint: { x: terminal.x + 0.5, y: terminal.y + 0.5 },
+        assist: this.assistFor(["r2", "c3po"], "Tap to swap to R2-D2 & Slice", 0),
+        highlight: { x: terminal.x + 0.5, y: terminal.y + 0.5, kind: "terminal" },
+      };
+    }
+    if (!this.leiaRescued) {
+      return {
+        line: "2/3: Open the cell and rescue Princess Leia",
+        waypoint: { x: 36.5, y: 8.5 },
+        assist: this.assistFor(["luke", "obiwan", "han"], "Tap to swap & Rescue Leia", 0),
+        highlight: { x: 36.5, y: 8.5, kind: "cell" },
+      };
+    }
+    return {
+      line: "3/3: Escort Leia out of the detention block",
+      waypoint: { x: this.w - 2.2, y: 8.5 },
+      assist: null,
+      highlight: { x: this.w - 1.5, y: 8.5, kind: "door" },
+    };
+  }
+
+  private assistFor(ids: CharacterId[], label: string, ability: number): { label: string; swap: number; ability: number } | null {
+    const hero = this.hero();
+    if (hero.charId && ids.includes(hero.charId)) return null;
+    for (const id of ids) {
+      const swap = this.squad.indexOf(id);
+      if (swap < 0) continue;
+      const actor = this.actors.find((a) => a.id === `p${swap}`);
+      if (!actor || actor.down) continue;
+      const name = CHARACTERS[id].name.split(" ")[0] ?? id;
+      return { label: label.replace("R2-D2", name === "R2" ? "R2-D2" : name), swap, ability };
+    }
+    return null;
   }
 
   toScreen(x: number, y: number, camX: number, camY: number): { x: number; y: number } {

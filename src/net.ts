@@ -1,4 +1,8 @@
+import { Peer, type DataConnection } from "peerjs";
+import type { InputState } from "./input";
+
 export type NetRole = "solo" | "host" | "guest";
+export type NetTransport = "none" | "ws" | "poll" | "peer";
 
 export interface LobbyPlayer {
   id?: string;
@@ -20,16 +24,41 @@ export interface RoomSnapshot {
 
 type Handler = (msg: Record<string, unknown>) => void;
 
+const ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+
+function makeCode(): string {
+  let code = "";
+  for (let i = 0; i < 4; i++) code += ALPHABET[Math.floor(Math.random() * ALPHABET.length)];
+  return code;
+}
+
+function peerRoomId(code: string): string {
+  return `sws-room-${code.toUpperCase()}`;
+}
+
+function prefersPeer(): boolean {
+  return location.hostname.endsWith("github.io");
+}
+
 export class NetClient {
   role: NetRole = "solo";
   playerId = "";
   room: RoomSnapshot | null = null;
   connected = false;
   lastError = "";
+  lobbyStatus = "";
+  transport: NetTransport = "none";
+  guestInput: InputState | null = null;
   private ws: WebSocket | null = null;
   private handlers = new Set<Handler>();
   private pollTimer: number | null = null;
   private outbox: Record<string, unknown>[] = [];
+  private peer: Peer | null = null;
+  private hostConn: DataConnection | null = null;
+  private guestConns = new Map<string, DataConnection>();
+  private hostName = "Rebel Host";
+  private guestName = "Rebel Pilot";
+  private peerPlayers: LobbyPlayer[] = [];
 
   on(handler: Handler): () => void {
     this.handlers.add(handler);
@@ -40,8 +69,16 @@ export class NetClient {
     for (const h of this.handlers) h(msg);
   }
 
+  takeGuestInput(): InputState | null {
+    const input = this.guestInput;
+    this.guestInput = null;
+    return input;
+  }
+
   async connect(): Promise<boolean> {
+    if (this.transport === "peer" && this.connected) return true;
     if (this.ws && this.ws.readyState === WebSocket.OPEN) return true;
+    if (prefersPeer()) return this.startPeer();
     const proto = location.protocol === "https:" ? "wss" : "ws";
     const url = `${proto}://${location.host}/ws`;
     try {
@@ -55,6 +92,7 @@ export class NetClient {
           window.clearTimeout(timer);
           this.ws = ws;
           this.connected = true;
+          this.transport = "ws";
           resolve();
         };
         ws.onerror = () => {
@@ -70,7 +108,8 @@ export class NetClient {
       return true;
     } catch {
       this.connected = false;
-      return this.startPollingFallback();
+      if (await this.startPollingFallback()) return true;
+      return this.startPeer();
     }
   }
 
@@ -88,11 +127,19 @@ export class NetClient {
       this.playerId = String(data.playerId ?? "");
       for (const msg of data.messages ?? []) this.handleRaw(JSON.stringify(msg));
       this.connected = true;
+      this.transport = "poll";
       this.pollTimer = window.setInterval(() => void this.poll(), 120);
       return true;
     } catch {
       return false;
     }
+  }
+
+  private async startPeer(): Promise<boolean> {
+    this.transport = "peer";
+    this.connected = true;
+    this.lobbyStatus = "Connecting co-op signaling…";
+    return true;
   }
 
   private handleRaw(raw: string): void {
@@ -101,6 +148,7 @@ export class NetClient {
       if (msg.type === "room" && msg.room) this.room = msg.room as RoomSnapshot;
       if (msg.type === "welcome") this.playerId = String(msg.playerId ?? "");
       if (msg.type === "error") this.lastError = String(msg.message ?? "Error");
+      if (msg.type === "input" && msg.input) this.guestInput = msg.input as InputState;
       this.emit(msg);
     } catch {
       /* ignore malformed */
@@ -108,11 +156,29 @@ export class NetClient {
   }
 
   send(msg: Record<string, unknown>): void {
+    if (this.transport === "peer") {
+      this.sendPeer(msg);
+      return;
+    }
     if (this.ws && this.ws.readyState === WebSocket.OPEN) {
       this.ws.send(JSON.stringify(msg));
       return;
     }
     this.outbox.push(msg);
+  }
+
+  private sendPeer(msg: Record<string, unknown>): void {
+    if (this.role === "guest" && this.hostConn?.open) {
+      this.hostConn.send(msg);
+      return;
+    }
+    if (this.role === "host") {
+      if (msg.type === "pick" || msg.type === "start") this.handleHostMessage(msg, false);
+      const raw = msg;
+      for (const conn of this.guestConns.values()) {
+        if (conn.open) conn.send(raw);
+      }
+    }
   }
 
   private async poll(): Promise<void> {
@@ -134,10 +200,12 @@ export class NetClient {
   async createRoom(name: string): Promise<boolean> {
     const ok = await this.connect();
     if (!ok) {
-      this.lastError = "Co-op server is offline. Solo play still works.";
+      this.lastError = "Co-op is offline. Solo play still works.";
       return false;
     }
     this.role = "host";
+    this.hostName = name;
+    if (this.transport === "peer") return this.hostPeerRoom();
     this.send({ type: "create", name });
     return true;
   }
@@ -145,22 +213,207 @@ export class NetClient {
   async joinRoom(code: string, name: string): Promise<boolean> {
     const ok = await this.connect();
     if (!ok) {
-      this.lastError = "Co-op server is offline. Solo play still works.";
+      this.lastError = "Co-op is offline. Solo play still works.";
       return false;
     }
     this.role = "guest";
+    this.guestName = name;
+    if (this.transport === "peer") return this.joinPeerRoom(code.toUpperCase());
     this.send({ type: "join", code: code.toUpperCase(), name });
     return true;
+  }
+
+  private roomView(youHost: boolean): RoomSnapshot {
+    const code = this.room?.code ?? "----";
+    return {
+      code,
+      started: this.room?.started ?? false,
+      act: 1,
+      episodeId: "ep4",
+      freePlay: false,
+      players: this.peerPlayers.map((p) => ({ ...p, you: youHost ? p.host : !p.host })),
+    };
+  }
+
+  private publishRoom(): void {
+    if (!this.room) return;
+    const hostView = this.roomView(true);
+    this.room = hostView;
+    this.lobbyStatus = hostView.players.length > 1 ? "Partner joined" : "Waiting for partner";
+    this.emit({ type: "room", room: hostView });
+    for (const conn of this.guestConns.values()) {
+      if (conn.open) conn.send({ type: "room", room: this.roomView(false) });
+    }
+  }
+
+  private async hostPeerRoom(): Promise<boolean> {
+    for (let attempt = 0; attempt < 8; attempt++) {
+      const code = makeCode();
+      try {
+        await this.openPeer(peerRoomId(code));
+        this.peerPlayers = [{ name: this.hostName, characterId: "luke", ready: true, host: true, you: true }];
+        this.room = {
+          code,
+          players: this.peerPlayers,
+          started: false,
+          act: 1,
+          episodeId: "ep4",
+          freePlay: false,
+        };
+        this.lobbyStatus = "Waiting for partner";
+        this.peer?.on("connection", (conn) => this.acceptGuest(conn));
+        this.emit({ type: "welcome", playerId: "host" });
+        this.emit({ type: "room", room: this.roomView(true) });
+        return true;
+      } catch (err) {
+        this.peer?.destroy();
+        this.peer = null;
+        const message = err instanceof Error ? err.message : "";
+        if (!/taken|unavailable-id|ID is taken/i.test(message) && attempt === 0) {
+          this.lastError = "Could not reach co-op signaling. Check your connection and try again.";
+          this.lobbyStatus = this.lastError;
+          return false;
+        }
+      }
+    }
+    this.lastError = "Could not create a co-op room. Try again.";
+    return false;
+  }
+
+  private async joinPeerRoom(code: string): Promise<boolean> {
+    try {
+      await this.openPeer();
+    } catch {
+      this.lastError = "Could not reach co-op signaling. Check your connection and try again.";
+      return false;
+    }
+    return await new Promise<boolean>((resolve) => {
+      const conn = this.peer!.connect(peerRoomId(code), { reliable: true });
+      const timer = window.setTimeout(() => {
+        this.lastError = "Room not found. Check the 4-letter code and try again.";
+        resolve(false);
+      }, 8000);
+      conn.on("open", () => {
+        window.clearTimeout(timer);
+        this.hostConn = conn;
+        conn.send({ type: "join", code, name: this.guestName });
+        this.lobbyStatus = "Joined room. Waiting for host…";
+        resolve(true);
+      });
+      conn.on("data", (data) => this.handlePeerData(data));
+      conn.on("close", () => {
+        this.lastError = "Host disconnected.";
+        this.emit({ type: "error", message: this.lastError });
+      });
+      conn.on("error", () => {
+        window.clearTimeout(timer);
+        this.lastError = "Could not join that room.";
+        resolve(false);
+      });
+    });
+  }
+
+  private openPeer(id?: string): Promise<void> {
+    return new Promise((resolve, reject) => {
+      const peer = id ? new Peer(id) : new Peer();
+      this.peer = peer;
+      const timer = window.setTimeout(() => reject(new Error("PeerJS signaling timed out")), 8000);
+      peer.on("open", () => {
+        window.clearTimeout(timer);
+        this.playerId = peer.id;
+        resolve();
+      });
+      peer.on("error", (err) => {
+        window.clearTimeout(timer);
+        reject(err);
+      });
+    });
+  }
+
+  private acceptGuest(conn: DataConnection): void {
+    conn.on("open", () => {
+      this.guestConns.set(conn.peer, conn);
+    });
+    conn.on("data", (data) => this.handleHostData(conn, data));
+    conn.on("close", () => {
+      this.guestConns.delete(conn.peer);
+      this.peerPlayers = this.peerPlayers.filter((p) => p.host);
+      this.publishRoom();
+    });
+  }
+
+  private handleHostData(conn: DataConnection, data: unknown): void {
+    if (!data || typeof data !== "object") return;
+    const msg = data as Record<string, unknown>;
+    if (msg.type === "join") {
+      if (this.peerPlayers.length >= 4) {
+        conn.send({ type: "error", message: "Room is full." });
+        return;
+      }
+      this.guestConns.set(conn.peer, conn);
+      this.peerPlayers = this.peerPlayers.filter((p) => p.host);
+      this.peerPlayers.push({
+        name: String(msg.name ?? "Rebel Pilot").slice(0, 24),
+        characterId: "han",
+        ready: true,
+        host: false,
+      });
+      conn.send({ type: "welcome", playerId: conn.peer });
+      this.publishRoom();
+      return;
+    }
+    this.handleHostMessage(msg, true);
+  }
+
+  private handleHostMessage(msg: Record<string, unknown>, fromGuest: boolean): void {
+    if (msg.type === "pick") {
+      const target = this.peerPlayers.find((p) => (fromGuest ? !p.host : p.host));
+      if (target) target.characterId = String(msg.characterId ?? target.characterId);
+      this.publishRoom();
+      return;
+    }
+    if (msg.type === "start" && this.room) {
+      this.room.started = true;
+      const payload = { type: "start", room: this.roomView(false) };
+      for (const conn of this.guestConns.values()) if (conn.open) conn.send(payload);
+      this.emit({ type: "start", room: this.roomView(true) });
+      return;
+    }
+    if (msg.type === "input" && msg.input) {
+      this.guestInput = msg.input as InputState;
+      this.emit(msg);
+    }
+  }
+
+  private handlePeerData(data: unknown): void {
+    if (!data || typeof data !== "object") return;
+    const msg = data as Record<string, unknown>;
+    if (msg.type === "room" && msg.room) {
+      this.room = msg.room as RoomSnapshot;
+      this.lobbyStatus = (this.room.players.length > 1 ? "Partner joined" : "Waiting for partner");
+    }
+    if (msg.type === "error") this.lastError = String(msg.message ?? "Error");
+    this.emit(msg);
   }
 
   disconnect(): void {
     this.role = "solo";
     this.room = null;
+    this.lobbyStatus = "";
+    this.guestInput = null;
     if (this.pollTimer) window.clearInterval(this.pollTimer);
     this.pollTimer = null;
     this.ws?.close();
     this.ws = null;
+    this.hostConn?.close();
+    this.hostConn = null;
+    for (const conn of this.guestConns.values()) conn.close();
+    this.guestConns.clear();
+    this.peer?.destroy();
+    this.peer = null;
+    this.peerPlayers = [];
     this.connected = false;
+    this.transport = "none";
   }
 }
 
