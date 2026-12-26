@@ -307,13 +307,13 @@ export function renderTrenchHud(hud: TrenchHud, muted: boolean): string {
       <div class="ml">SHIELD ${Math.round(hud.shield)}%<div class="shields">${shields}</div></div>
       <div class="radar" data-radar></div>
       <div class="reticle ${hud.locked ? "lock" : ""}"><span class="reticle-label">${escapeHtml(hud.reticleLabel)}</span></div>
-      <div class="mr ${hud.torpedoReady ? "torp-ready" : ""}">${hud.mode === "hoth" ? "TOW CABLE" : "PROTON TORPEDO"}<br/>${String(hud.torpedoes).padStart(2, "0")}/06<div class="torp-icon"></div></div>
+      <div class="mr ${hud.torpedoReady ? "torp-ready" : ""}">${hud.mode === "hoth" ? escapeHtml(hud.distanceMeter) : `PROTON TORPEDO<br/>${String(hud.torpedoes).padStart(2, "0")}/06`}<div class="torp-icon"></div></div>
       <div class="bc">SPEED<div class="speedbar">${speed}</div></div>
       <div class="br">${hud.mode === "hoth" ? "TOW CABLE" : "TARGETING COMPUTER"} ${hud.locked ? "LOCKED" : "STANDBY"}<br/>${escapeHtml(hud.distanceMeter)}</div>
       <div class="stick" data-stick><div class="knob" data-knob></div></div>
       <div class="touch-actions">
         <button class="touch-btn" data-fire>FIRE</button>
-        <button class="touch-btn ${hud.torpedoReady ? "torp-ready" : ""}" data-torpedo>${hud.mode === "hoth" ? "CABLE" : "TORPEDO"}</button>
+        <button class="touch-btn ${hud.torpedoReady ? "torp-ready" : ""}" data-torpedo>${hud.mode === "hoth" ? "FIRE TOW CABLE" : "TORPEDO"}</button>
       </div>
       ${hud.message ? `<div class="overlay-msg">${escapeHtml(hud.message)}</div>` : ""}
     </div>`;
@@ -375,7 +375,7 @@ export function patchTrenchHud(root: HTMLElement, hud: TrenchHud, muted: boolean
     shield.innerHTML = `SHIELD ${Math.round(hud.shield)}%<div class="shields">${pips}</div>`;
   }
   const torp = host.querySelector(".mr");
-  if (torp) torp.innerHTML = `${hud.mode === "hoth" ? "TOW CABLE" : "PROTON TORPEDO"}<br/>${String(hud.torpedoes).padStart(2, "0")}/06<div class="torp-icon"></div>`;
+  if (torp) torp.innerHTML = `${hud.mode === "hoth" ? hud.distanceMeter : `PROTON TORPEDO<br/>${String(hud.torpedoes).padStart(2, "0")}/06`}<div class="torp-icon"></div>`;
   const speed = host.querySelector(".bc");
   if (speed) {
     const pips = Array.from({ length: 8 }, (_, i) => `<b class="${hud.speed > i * 8 ? "on" : ""}"></b>`).join("");
@@ -388,7 +388,9 @@ export function patchTrenchHud(root: HTMLElement, hud: TrenchHud, muted: boolean
   const reticleLabel = host.querySelector(".reticle-label");
   if (reticleLabel) reticleLabel.textContent = hud.reticleLabel;
   host.querySelector(".mr")?.classList.toggle("torp-ready", hud.torpedoReady);
-  host.querySelector("[data-torpedo]")?.classList.toggle("torp-ready", hud.torpedoReady);
+  const cableBtn = host.querySelector("[data-torpedo]");
+  cableBtn?.classList.toggle("torp-ready", hud.torpedoReady);
+  if (cableBtn && hud.mode === "hoth") cableBtn.textContent = "FIRE TOW CABLE";
   const compass = host.querySelector<HTMLElement>(".compass i");
   if (compass) compass.style.left = `${50 + hud.heading}%`;
   host.querySelector(".reticle")?.classList.toggle("lock", hud.locked);

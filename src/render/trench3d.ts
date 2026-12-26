@@ -71,7 +71,9 @@ export class TrenchRenderer {
     this.scroll += game.speed * dt * 0.35;
     if (this.trench) this.trench.position.z = (this.scroll % 8) - 4;
 
-    this.player.position.set(game.x, game.y + 0.05, 2.2);
+    const speederZ = game.mode === "hoth" ? game.speederZ : 2.2;
+    this.player.position.set(game.x, game.y + 0.05, speederZ);
+    this.player.rotation.y = game.mode === "hoth" && game.hothPhase >= 2 ? -game.orbitAngle + Math.PI / 2 : 0;
     this.player.rotation.z = THREE.MathUtils.clamp(-game.vx * 0.09, -0.55, 0.55);
     this.player.rotation.x = THREE.MathUtils.clamp(game.vy * 0.07, -0.35, 0.35);
 
@@ -154,11 +156,15 @@ export class TrenchRenderer {
     }
 
     if (this.port && game.mode === "hoth") {
-      this.port.visible = game.distance < 22000;
-      const z = Math.min(90, Math.max(18, game.distance / 700));
-      this.port.position.set(0, 1.4, -z);
-      this.port.scale.set(2.4, 3.2, 2.4);
-      if (game.won) this.port.rotation.z = 1.1;
+      this.port.visible = true;
+      const z = game.hothPhase === 1 ? -Math.min(70, Math.max(16, game.distance / 280)) : 0;
+      this.port.position.set(0, 0, z);
+      this.port.scale.setScalar(1.7);
+      const topple = game.hothPhase === 3 ? Math.min(1, game.cutsceneT / 2.4) : 0;
+      this.port.rotation.x = topple * 1.15;
+      this.port.rotation.z = topple * 0.35;
+      this.port.position.y = topple * -0.4;
+      this.syncHothFx(game);
     } else if (this.port) {
       const z = Math.max(18, Math.min(128, game.distance / 150));
       this.port.position.set(0, 0.2, -z);
@@ -174,10 +180,68 @@ export class TrenchRenderer {
     }
 
     const portrait = this.camera.aspect < 0.85;
-    this.camera.position.set(game.x * 0.22, game.y * 0.18 + (portrait ? 1.55 : 1.25), portrait ? 8.8 : 7.2);
-    this.camera.lookAt(game.x * 0.14, game.y * 0.1 - 0.05, portrait ? -16 : -14);
+    if (game.mode === "hoth" && game.hothPhase >= 2) {
+      if (game.hothPhase === 3) {
+        this.camera.position.set(12, 2.4, 15);
+        this.camera.lookAt(0, 1.4, 0);
+      } else {
+        const rx = Math.sin(game.orbitAngle);
+        const rz = Math.cos(game.orbitAngle);
+        this.camera.position.set(game.x + rx * 6.5, game.y + 3.1, game.speederZ + rz * 6.5);
+        this.camera.lookAt(0, 1.8, 0);
+      }
+    } else {
+      this.camera.position.set(game.x * 0.22, game.y * 0.18 + (portrait ? 1.55 : 1.25), portrait ? 8.8 : 7.2);
+      this.camera.lookAt(game.x * 0.14, game.y * 0.1 - 0.05, portrait ? -16 : -14);
+    }
     if (this.sky) this.sky.position.copy(this.camera.position);
     if (this.starField) this.starField.position.copy(this.camera.position);
+  }
+
+  private syncHothFx(game: TrenchRun): void {
+    if (!this.port) return;
+    const pulse = 1 + Math.sin(game.time * 6) * 0.12;
+    this.port.traverse((obj) => {
+      if (obj.name === "leg-ring") {
+        obj.visible = game.hothPhase === 1 || game.locked;
+        obj.scale.setScalar(pulse);
+      }
+      if (obj.name === "leg" && game.hothPhase === 3) {
+        obj.rotation.z = Math.min(0.8, game.cutsceneT * 0.4);
+      }
+    });
+    const wraps = this.port.getObjectByName("cable-wraps");
+    if (wraps) {
+      while (wraps.children.length < game.wraps) {
+        const loop = new THREE.Mesh(
+          new THREE.TorusGeometry(1.35 + wraps.children.length * 0.08, 0.045, 6, 22),
+          new THREE.MeshStandardMaterial({ color: "#9be7ff", emissive: "#7ee7ff", emissiveIntensity: 1.6, toneMapped: false }),
+        );
+        loop.rotation.x = Math.PI / 2;
+        loop.position.y = 0.55 + wraps.children.length * 0.12;
+        wraps.add(loop);
+      }
+    }
+    let cable = this.root.getObjectByName("tow-cable");
+    if (game.cableT > 0) {
+      if (!cable) {
+        cable = new THREE.Mesh(
+          new THREE.CylinderGeometry(0.035, 0.035, 1, 6),
+          new THREE.MeshStandardMaterial({ color: "#d7f6ff", emissive: "#7ee7ff", emissiveIntensity: 1.4 }),
+        );
+        cable.name = "tow-cable";
+        this.root.add(cable);
+      }
+      cable.visible = true;
+      const from = this.player.position;
+      const to = this.port.position;
+      cable.position.set((from.x + to.x) / 2, (from.y + to.y) / 2 + 0.4, (from.z + to.z) / 2);
+      cable.scale.y = Math.max(1, from.distanceTo(to));
+      cable.lookAt(to);
+      cable.rotateX(Math.PI / 2);
+    } else if (cable) {
+      cable.visible = false;
+    }
   }
 
   drawRadar(game: TrenchRun): void {
@@ -358,18 +422,29 @@ export class TrenchRenderer {
     if (game.mode === "hoth") {
       this.port.clear();
       const hull = new THREE.MeshStandardMaterial({ color: "#c5ced6", metalness: 0.35, roughness: 0.48 });
-      const body = new THREE.Mesh(new THREE.BoxGeometry(2.4, 1.3, 3.2), hull);
-      body.position.y = 2.4;
-      const head = new THREE.Mesh(new THREE.BoxGeometry(1.1, 0.7, 1.2), hull);
-      head.position.set(0, 2.5, 2.1);
+      const body = new THREE.Mesh(new THREE.BoxGeometry(2.8, 1.6, 3.8), hull);
+      body.position.y = 3.3;
+      const head = new THREE.Mesh(new THREE.BoxGeometry(1.3, 0.85, 1.5), hull);
+      head.position.set(0, 3.4, 2.5);
       this.port.add(body, head);
-      for (const x of [-0.8, 0.8]) {
-        for (const z of [-1, 1]) {
-          const leg = new THREE.Mesh(new THREE.BoxGeometry(0.28, 2.4, 0.28), hull);
-          leg.position.set(x, 1.1, z);
-          this.port.add(leg);
+      for (const x of [-0.95, 0.95]) {
+        for (const z of [-1.15, 1.15]) {
+          const leg = new THREE.Mesh(new THREE.BoxGeometry(0.34, 3.2, 0.34), hull);
+          leg.name = "leg";
+          leg.position.set(x, 1.5, z);
+          const ring = new THREE.Mesh(
+            new THREE.TorusGeometry(0.42, 0.06, 8, 18),
+            new THREE.MeshStandardMaterial({ color: "#ffe08a", emissive: "#ffbf4a", emissiveIntensity: 1.8, toneMapped: false }),
+          );
+          ring.name = "leg-ring";
+          ring.rotation.x = Math.PI / 2;
+          ring.position.set(x, 0.7, z);
+          this.port.add(leg, ring);
         }
       }
+      const wraps = new THREE.Group();
+      wraps.name = "cable-wraps";
+      this.port.add(wraps);
     }
     this.root.add(this.port);
     if (game.mode === "hoth") {

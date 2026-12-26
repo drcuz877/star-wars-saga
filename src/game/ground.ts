@@ -422,6 +422,13 @@ export class GroundMission {
     if (!next || next.down || next.kind !== "hero") return;
     if (i === this.active) return;
     if (i === this.partner) {
+      const behind = this.roomOf(next.x) < this.roomOf(current.x) || next.x < current.x - 3.2;
+      if (behind) {
+        const spot = this.safeFollowSpot(current);
+        next.x = spot?.x ?? current.x;
+        next.y = spot?.y ?? current.y;
+        this.fx.push({ x: next.x, y: next.y, life: 0.28, max: 0.28, kind: "ring", color: "#b9f3ff" });
+      }
       this.partner = this.active;
       this.active = i;
     } else {
@@ -743,7 +750,7 @@ export class GroundMission {
 
   private catchUpPartner(a: Actor, dt: number): void {
     const leader = this.hero();
-    if (a.id === leader.id) return;
+    if (a.id === leader.id || this.playerControlled(a)) return;
     const behind =
       this.roomOf(a.x) < this.stage ||
       this.roomOf(a.x) < this.roomOf(leader.x) ||
@@ -769,26 +776,41 @@ export class GroundMission {
     if (spot) this.blinkPartner(a, spot);
   }
 
-  private ensureFieldHeroesSafe(afterSwap: boolean): void {
-    const leader = this.hero();
-    for (const hero of this.fieldHeroes()) {
-      const clipped = !this.walkable(hero.x, hero.y, Math.min(hero.r, 0.34));
-      const stranded = this.roomOf(hero.x) < this.stage;
-      if (!clipped && !(afterSwap && stranded)) continue;
-      const spot = hero.id === leader.id ? this.safeLeaderSpot(leader) : this.safeFollowSpot(leader);
-      if (spot) this.blinkPartner(hero, spot);
+  private playerControlled(hero: Actor): boolean {
+    return hero.controlled || (this.guestPilot && hero.id === `p${this.partner}`);
+  }
+
+  private nudgeToWalkable(hero: Actor): void {
+    if (this.walkable(hero.x, hero.y, Math.min(hero.r, 0.34))) return;
+    const room = this.roomOf(hero.x);
+    for (let radius = 0.25; radius <= 1.1; radius += 0.25) {
+      for (let i = 0; i < 8; i++) {
+        const ang = (i / 8) * Math.PI * 2;
+        const x = hero.x + Math.cos(ang) * radius;
+        const y = hero.y + Math.sin(ang) * radius;
+        if (this.roomOf(x) < room) continue;
+        if (this.walkable(x, y, Math.min(hero.r, 0.34))) {
+          hero.x = x;
+          hero.y = y;
+          return;
+        }
+      }
     }
   }
 
-  private safeLeaderSpot(leader: Actor): { x: number; y: number } | null {
-    if (this.walkable(leader.x, leader.y, leader.r) && this.roomOf(leader.x) >= this.stage) {
-      return { x: leader.x, y: leader.y };
+  private ensureFieldHeroesSafe(afterSwap: boolean): void {
+    const leader = this.hero();
+    for (const hero of this.fieldHeroes()) {
+      if (this.playerControlled(hero)) {
+        this.nudgeToWalkable(hero);
+        continue;
+      }
+      const clipped = !this.walkable(hero.x, hero.y, Math.min(hero.r, 0.34));
+      const stranded = this.roomOf(hero.x) < this.stage;
+      if (!clipped && !(afterSwap && stranded)) continue;
+      const spot = this.safeFollowSpot(leader);
+      if (spot) this.blinkPartner(hero, spot);
     }
-    const b = this.stageBounds();
-    const cx = clamp(leader.x, b.x0 + 0.6, b.x1 - 0.6);
-    const cy = clamp(leader.y, b.y0 + 0.6, b.y1 - 0.6);
-    if (this.walkable(cx, cy, leader.r)) return { x: cx, y: cy };
-    return this.safeFollowSpot({ ...leader, x: (b.x0 + b.x1) / 2, y: (b.y0 + b.y1) / 2 });
   }
 
   private separateSquad(dt: number): void {

@@ -12,7 +12,7 @@
 }
 
 * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; -webkit-touch-callout: none; -webkit-user-select: none; user-select: none; }
-html, body, #app { margin: 0; width: 100%; height: 100%; overflow: hidden; background: var(--bg); color: var(--text); touch-action: none; -webkit-touch-callout: none; }
+html, body, #app { margin: 0; width: 100%; height: 100%; overflow: hidden; background: var(--bg); color: var(--text); touch-action: manipulation; -webkit-touch-callout: none; }
 #game { position: absolute; inset: 0; width: 100%; height: 100%; display: block; touch-action: none; -webkit-touch-callout: none; -webkit-user-select: none; user-select: none; }
 #ui { position: absolute; inset: 0; pointer-events: none; }
 #ui .interactive, #ui button, #ui input, #ui .card, #ui .portrait, #ui .ability, #ui .stick, #ui .touch-btn, #ui .view-btn {
@@ -21,8 +21,14 @@ html, body, #app { margin: 0; width: 100%; height: 100%; overflow: hidden; backg
 
 .screen {
   position: absolute; inset: 0; display: flex; flex-direction: column;
-  padding: max(16px, env(safe-area-inset-top)) 18px max(16px, env(safe-area-inset-bottom));
+  padding: max(16px, env(safe-area-inset-top)) 18px max(36px, env(safe-area-inset-bottom));
   pointer-events: auto;
+  overflow-x: hidden;
+  overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
+  touch-action: pan-y;
+  max-height: 100dvh;
+  overscroll-behavior: contain;
   background:
     radial-gradient(1200px 600px at 50% -10%, rgba(80, 120, 255, 0.16), transparent 55%),
     linear-gradient(180deg, rgba(5,6,12,0.2), rgba(5,6,12,0.82));
@@ -72,8 +78,11 @@ button:hover:not(:disabled) { filter: brightness(1.08); }
 .episode-grid {
   margin-top: 18px; display: grid; gap: 12px;
   grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
-  overflow: auto; padding-bottom: 12px; flex: 1; min-height: 0;
+  overflow: visible; padding-bottom: 28px; flex: 0 0 auto;
   align-content: start; grid-auto-rows: max-content;
+}
+#ui .screen button, #ui .screen .card, #ui .screen .pick, #ui .screen .diff-pill, #ui .screen input {
+  touch-action: pan-y;
 }
 .card { min-width: 0; height: auto; }
 .card {
@@ -290,7 +299,7 @@ input.code {
 }
 
 @media (orientation: landscape) and (max-height: 500px) {
-  .screen { overflow: auto; padding-bottom: 28px; }
+  .screen { overflow-y: auto; padding-bottom: 36px; }
   .brand h1 { font-size: clamp(22px, 6vh, 36px); }
   .disclaimer { display: none; }
   .difficulty-row { margin-top: 8px; }

@@ -85,15 +85,25 @@ export class TrenchRun {
   mode: "trench" | "hoth" = "trench";
   atatHp = 0;
   atatMax = 0;
+  hothPhase: 1 | 2 | 3 = 1;
+  wraps = 0;
+  orbitAngle = 0;
+  orbitLift = 0;
+  orbitSlip = 0;
+  cutsceneT = 0;
+  cableT = 0;
+  phaseT = 0;
+  speederZ = 2.2;
 
   constructor(wingmanCount = 0, difficulty: Difficulty = "knight", mode: "trench" | "hoth" = "trench") {
     this.difficulty = difficulty;
     this.tune = tuneFor(difficulty);
     this.mode = mode;
     if (mode === "hoth") {
-      this.distance = 62000;
-      this.atatMax = Math.round(220 * this.tune.trenchHp);
+      this.distance = 16000;
+      this.atatMax = Math.round(160 * this.tune.trenchHp);
       this.atatHp = this.atatMax;
+      this.torpedoes = 6;
     }
     for (let i = 0; i < 6; i++) this.spawnTurret(true);
     for (let i = 0; i < wingmanCount; i++) this.wingmen.push({ x: (i - 0.5) * 1.4, y: 0.4 });
@@ -160,6 +170,10 @@ export class TrenchRun {
 
   update(dt: number, input: InputState): void {
     if (this.won || this.lost) return;
+    if (this.mode === "hoth") {
+      this.updateHoth(dt, input);
+      return;
+    }
     this.time += dt;
     this.fireCd = Math.max(0, this.fireCd - dt);
     this.torpCd = Math.max(0, this.torpCd - dt);
@@ -176,10 +190,7 @@ export class TrenchRun {
     this.heading = this.x * 12;
 
     this.distance = Math.max(0, this.distance - this.speed * dt * 18);
-    this.locked =
-      this.mode === "hoth"
-        ? this.distance < 4200 && this.atatHp <= this.atatMax * 0.55 && Math.abs(this.x) < 1.05 && Math.abs(this.y) < 0.85
-        : this.distance < 3200 && Math.abs(this.x) < 0.85 && Math.abs(this.y) < 0.7;
+    this.locked = this.distance < 3200 && Math.abs(this.x) < 0.85 && Math.abs(this.y) < 0.7;
 
     if (input.firing && this.locked && this.torpCd <= 0) {
       this.launchTorpedo();
@@ -238,16 +249,11 @@ export class TrenchRun {
             }
           }
         }
-        if (b.torpedo && this.locked && b.z > 18 && this.distance < (this.mode === "hoth" ? 4600 : 3600)) {
+        if (b.torpedo && this.locked && b.z > 18 && this.distance < 3600) {
           this.won = true;
           this.score += 5000;
-          this.message = this.mode === "hoth" ? "AT-AT TOPPLED" : "THERMAL EXHAUST PORT DESTROYED";
+          this.message = "THERMAL EXHAUST PORT DESTROYED";
           audio.explosion();
-        }
-        if (this.mode === "hoth" && !b.torpedo && this.distance < 18000 && b.z > 16 && b.z < 40) {
-          this.atatHp = Math.max(0, this.atatHp - 8);
-          b.z = 999;
-          this.message = this.atatHp <= this.atatMax * 0.55 ? "LEGS WEAKENED — LOCK TOW CABLE" : "AT-AT LEGS HIT";
         }
       } else if (b.z < 5 && b.z > 1 && dist(b.x, b.y, this.x, this.y) < 0.7) {
         this.shield -= 8 * this.tune.trenchDamage;
@@ -269,12 +275,10 @@ export class TrenchRun {
       const turretCap = sector === 1 ? 5 : sector === 2 ? 9 : 7;
       const tieCap = sector === 1 ? 2 : sector === 2 ? 4 : 3;
       if (this.foes.filter((f) => f.kind === "turret").length < turretCap) this.spawnTurret();
-      if (this.mode === "hoth") {
-        if (this.graceT <= 0 && this.foes.filter((f) => f.kind === "snow").length < tieCap) this.spawnSnow();
-      } else if (this.graceT <= 0 && this.foes.filter((f) => f.kind === "tie").length < tieCap) this.spawnTie(false);
+      if (this.graceT <= 0 && this.foes.filter((f) => f.kind === "tie").length < tieCap) this.spawnTie(false);
       this.spawnT = sector === 2 ? 1.25 : 1.7;
     }
-    if (this.mode !== "hoth" && !this.vaderSpawned && sector === 3) {
+    if (!this.vaderSpawned && sector === 3) {
       this.spawnTie(true);
       this.spawnTie(false);
       this.spawnTie(false);
@@ -284,19 +288,143 @@ export class TrenchRun {
     if (this.shield < 100) this.shield = Math.min(100, this.shield + this.tune.trenchRegen * dt);
     if (this.shield <= 0) {
       this.lost = true;
-      this.message = this.mode === "hoth" ? "SNOWSPEEDER DOWN" : "X-WING DESTROYED";
-      this.failReason =
-        this.mode === "hoth"
-          ? "Shields depleted. The snowspeeder was shot down before the tow-cable takedown."
-          : "Shields depleted. Trench fire destroyed the X-Wing before the exhaust port.";
+      this.message = "X-WING DESTROYED";
+      this.failReason = "Shields depleted. Trench fire destroyed the X-Wing before the exhaust port.";
     }
     if (this.distance <= 0 && !this.won) {
       this.lost = true;
-      this.message = this.mode === "hoth" ? "AT-AT STILL STANDING" : "MISSED THE EXHAUST PORT";
-      this.failReason =
-        this.mode === "hoth"
-          ? "The AT-AT was not toppled. Weaken the legs, align the reticle, and fire the tow cable during the lock window."
-          : "The exhaust port was missed. Align the reticle and fire a proton torpedo during the lock window.";
+      this.message = "MISSED THE EXHAUST PORT";
+      this.failReason = "The exhaust port was missed. Align the reticle and fire a proton torpedo during the lock window.";
+    }
+  }
+
+  private updateHoth(dt: number, input: InputState): void {
+    this.time += dt;
+    this.fireCd = Math.max(0, this.fireCd - dt);
+    this.torpCd = Math.max(0, this.torpCd - dt);
+    this.graceT = Math.max(0, this.graceT - dt);
+    this.cableT = Math.max(0, this.cableT - dt);
+    this.phaseT += dt;
+    this.message = "";
+
+    if (this.hothPhase === 1) {
+      this.vx += input.moveX * 18 * dt;
+      this.vy += -input.moveY * 14 * dt;
+      this.vx *= 0.9;
+      this.vy *= 0.9;
+      this.x = clamp(this.x + this.vx * dt * 8, -2.6, 2.6);
+      this.y = clamp(this.y + this.vy * dt * 8, -1.6, 1.5);
+      this.heading = this.x * 12;
+      this.speederZ = 2.2;
+      this.distance = Math.max(0, this.distance - this.speed * dt * 18);
+      this.locked = false;
+      if (input.firing && this.fireCd <= 0) {
+        this.bolts.push({ x: this.x - 0.28, y: this.y, z: 3.2, vz: 96, team: "rebel" });
+        this.bolts.push({ x: this.x + 0.28, y: this.y, z: 3.2, vz: 96, team: "rebel" });
+        this.fireCd = 0.12;
+        audio.blaster();
+      }
+      for (const b of this.bolts) b.z += b.vz * dt;
+      const legZ = Math.max(18, this.distance / 700);
+      for (const b of this.bolts) {
+        if (b.team !== "rebel" || b.z < legZ - 4 || b.z > legZ + 6) continue;
+        if (Math.abs(b.x) < 2.4 && b.y < 1.2) {
+          this.atatHp = Math.max(0, this.atatHp - 10);
+          b.z = 999;
+          this.message = "AT-AT LEG HIT";
+          this.sparks.push({ x: b.x, y: 0.2, z: legZ, life: 0.35, color: "#ffe08a" });
+        }
+      }
+      this.bolts = this.bolts.filter((b) => b.z > -2 && b.z < 180);
+      if (this.spawnT <= 0) {
+        if (this.foes.filter((f) => f.kind === "turret").length < 4) this.spawnTurret();
+        if (this.graceT <= 0 && this.foes.filter((f) => f.kind === "snow").length < 2) this.spawnSnow();
+        this.spawnT = 1.4;
+      }
+      this.spawnT -= dt;
+      this.advanceHothShots(dt);
+      const weakened = this.atatHp <= this.atatMax * 0.45 || this.phaseT >= 12;
+      if (weakened && this.phaseT >= 8) {
+        this.hothPhase = 2;
+        this.phaseT = 0;
+        this.orbitAngle = 0.2;
+        this.message = "LEGS WEAKENED — ENTERING TOW-CABLE ORBIT!";
+        this.foes = [];
+        audio.alarm();
+      }
+      return;
+    }
+
+    if (this.hothPhase === 2) {
+      this.orbitAngle += dt * 0.92;
+      this.orbitSlip = clamp(this.orbitSlip + input.moveX * dt * 1.6, -0.9, 0.9);
+      this.orbitLift = clamp(this.orbitLift + input.moveY * dt * 2.1, -1.3, 1.5);
+      this.orbitSlip *= 0.985;
+      const radius = 8.4;
+      this.x = Math.sin(this.orbitAngle) * radius + this.orbitSlip;
+      this.speederZ = Math.cos(this.orbitAngle) * radius;
+      this.y = 0.7 + this.orbitLift;
+      this.heading = this.orbitAngle * 40;
+      this.distance = 0;
+      const wrapAngle = this.orbitAngle;
+      const aligned = Math.abs(Math.sin(wrapAngle)) < 0.28 && Math.abs(this.orbitLift) < 0.42 && Math.abs(this.orbitSlip) < 0.34;
+      this.locked = aligned;
+      if ((input.torpedo || input.firing) && this.torpCd <= 0) {
+        if (!this.locked) this.message = "ALIGN THE LEG-WRAP RING";
+        else {
+          this.wraps = Math.min(6, this.wraps + 1);
+          this.torpedoes = Math.max(0, 6 - this.wraps);
+          this.cableT = 0.55;
+          this.torpCd = 0.7;
+          this.message = `CABLE WRAP ${this.wraps} / 6`;
+          audio.torpedo();
+          if (this.wraps >= 6) {
+            this.hothPhase = 3;
+            this.cutsceneT = 0;
+            this.locked = false;
+            this.message = "AT-AT LEGS BOUND";
+          }
+        }
+      }
+      this.advanceHothShots(dt);
+      return;
+    }
+
+    this.cutsceneT += dt;
+    this.orbitAngle += dt * 0.35;
+    this.x = Math.sin(this.orbitAngle) * 11;
+    this.speederZ = Math.cos(this.orbitAngle) * 11;
+    this.y = 2.4;
+    if (this.cutsceneT >= 4) {
+      this.won = true;
+      this.score += 5000;
+      this.message = "AT-AT TOPPLED — ECHO BASE EVACUATION COMPLETE!";
+      audio.explosion();
+    }
+  }
+
+  private advanceHothShots(dt: number): void {
+    for (const f of this.foes) {
+      f.z -= this.speed * dt;
+      f.cd -= dt;
+      if (this.graceT <= 0 && f.cd <= 0 && f.z < 90 && f.z > 8) {
+        this.bolts.push({ x: f.x, y: f.y, z: f.z, vz: -48, team: "empire" });
+        f.cd = 1.1 * this.tune.trenchFireRate;
+      }
+    }
+    for (const b of this.bolts) {
+      if (b.team === "empire" && b.z < 5 && b.z > 1 && dist(b.x, b.y, this.x, this.y) < 0.7) {
+        this.shield -= 8 * this.tune.trenchDamage;
+        b.z = -10;
+      }
+    }
+    this.bolts = this.bolts.filter((b) => b.z > -2 && b.z < 180);
+    this.foes = this.foes.filter((f) => f.hp > 0 && f.z > 2);
+    if (this.shield < 100) this.shield = Math.min(100, this.shield + this.tune.trenchRegen * dt);
+    if (this.shield <= 0) {
+      this.lost = true;
+      this.message = "SNOWSPEEDER DOWN";
+      this.failReason = "Shields depleted. The snowspeeder was shot down before the tow-cable takedown.";
     }
   }
 
@@ -316,25 +444,36 @@ export class TrenchRun {
       message: this.message,
       difficulty: this.tune.short,
       failReason: this.failReason,
-      torpedoReady: this.locked && this.torpedoes > 0,
-      reticleLabel: this.locked ? "LOCKED" : this.distance < (this.mode === "hoth" ? 4200 : 2200) ? "ALIGN RETICLE" : this.mode === "hoth" ? "ICE PLAINS" : "TRENCH",
-      distanceMeter: this.mode === "hoth" ? `AT-AT ${Math.round(this.distance)}m` : `EXHAUST PORT ${Math.round(this.distance)}m`,
-      sectorLabel: this.mode === "hoth" ? (this.sector() === 3 ? "SECTOR 3/3 — AT-AT" : `SECTOR ${this.sector()}/3`) : this.sector() === 3 ? "SECTOR 3/3 — VADER" : `SECTOR ${this.sector()}/3`,
-      objectiveLine: this.locked
-        ? this.mode === "hoth"
-          ? "TOW CABLE LOCKED! TAP TORPEDO OR FIRE!"
-          : "TARGET LOCKED! TAP TORPEDO OR FIRE!"
-        : this.mode === "hoth"
-          ? this.distance < 4200
-            ? this.atatHp <= this.atatMax * 0.55
-              ? "AT-AT LEGS WEAK — ALIGN AND FIRE TOW CABLE"
-              : "BLAST THE AT-AT LEGS"
-            : this.sector() === 3
-              ? "SECTOR 3/3 — AT-AT AHEAD, WEAKEN THE LEGS"
-              : this.sector() === 2
-                ? "SECTOR 2/3 — TURRET AND SNOWTROOPER FIRE"
-                : "SECTOR 1/3 — SNOWSPEEDER APPROACH"
-          : this.distance < 3200
+      torpedoReady: this.mode === "hoth" ? this.hothPhase === 2 && this.locked && this.wraps < 6 : this.locked && this.torpedoes > 0,
+      reticleLabel: this.mode === "hoth" ? (this.locked ? "WRAP LOCK" : this.hothPhase === 2 ? "ALIGN LEGS" : "LEGS") : this.locked ? "LOCKED" : this.distance < 2200 ? "ALIGN RETICLE" : "TRENCH",
+      distanceMeter:
+        this.mode === "hoth"
+          ? this.hothPhase === 1
+            ? `AT-AT ${Math.round(this.distance)}m`
+            : `CABLES WRAPPED: ${this.wraps} / 6 · ${6 - this.wraps} LEFT`
+          : `EXHAUST PORT ${Math.round(this.distance)}m`,
+      sectorLabel:
+        this.mode === "hoth"
+          ? this.hothPhase === 3
+            ? "AT-AT TOPPLE"
+            : this.hothPhase === 2
+              ? `CABLES WRAPPED: ${this.wraps} / 6 · ${6 - this.wraps} LEFT`
+              : "PHASE 1 — AT-AT LEGS"
+          : this.sector() === 3
+            ? "SECTOR 3/3 — VADER"
+            : `SECTOR ${this.sector()}/3`,
+      objectiveLine:
+        this.mode === "hoth"
+          ? this.hothPhase === 3
+            ? "AT-AT TOPPLED — ECHO BASE EVACUATION COMPLETE!"
+            : this.hothPhase === 2
+              ? this.locked
+                ? `FIRE TOW CABLE · CABLES WRAPPED: ${this.wraps} / 6 · ${6 - this.wraps} LEFT`
+                : `CABLES WRAPPED: ${this.wraps} / 6 · ${6 - this.wraps} LEFT — LINE UP THE LEG RING`
+              : "SHOOT THE GLOWING AT-AT LEGS TO EXPOSE TOW POINT"
+          : this.locked
+            ? "TARGET LOCKED! TAP TORPEDO OR FIRE!"
+            : this.distance < 3200
             ? "EXHAUST PORT AHEAD — ALIGN RETICLE"
             : this.sector() === 3
               ? "SECTOR 3/3 — VADER'S WINGMEN, THEN LOCK ON"

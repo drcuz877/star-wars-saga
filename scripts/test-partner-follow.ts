@@ -131,6 +131,55 @@ for (let i = 0; i < 30; i++) corridor.update(0.05, idle, 1280, 800);
 assert(cHero().x >= 19.4 && cPartner().x >= 19.4, `episode V swap stranded a hero hero=${cHero().x.toFixed(2)} partner=${cPartner().x.toFixed(2)} stage=${corridor.stage}`);
 assert(!corridor.solid(cHero().x, cHero().y) && !corridor.solid(cPartner().x, cPartner().y), "episode V swap clipped a hero");
 
+const walker = new GroundMission(1, ["luke", "han", "leia", "r2"], "TEST", "TEST", "knight", false, "ep4");
+const walkHero = () => walker.actors.find((a) => a.id === `p${walker.active}`)!;
+for (const enemy of walker.actors) {
+  if (enemy.team === "empire") {
+    enemy.hp = 0;
+    enemy.down = true;
+  }
+}
+walker.terminals[0]!.done = true;
+walker.terminals[0]!.progress = 100;
+for (let i = 0; i < 16; i++) walker.update(0.05, idle, 1280, 800);
+const walk = { ...idle, moveX: 1, moveY: 0 };
+let lastX = walkHero().x;
+let furthest = lastX;
+for (let i = 0; i < 90; i++) {
+  walker.update(0.05, walk, 1280, 800);
+  const x = walkHero().x;
+  if (x + 0.05 < lastX && x + 0.4 < furthest) {
+    throw new Error(`player pulled backward from ${lastX.toFixed(2)} to ${x.toFixed(2)} at step ${i}`);
+  }
+  lastX = x;
+  furthest = Math.max(furthest, x);
+}
+assert(walker.stage >= 2, `walker should reach stage 2, got ${walker.stage}`);
+assert(walkHero().x > 18, `player did not keep forward progress, x=${walkHero().x.toFixed(2)}`);
+
+const stranded = new GroundMission(1, ["luke", "han", "leia", "r2"], "TEST", "TEST", "knight", false, "ep4");
+for (const enemy of stranded.actors) {
+  if (enemy.team === "empire") {
+    enemy.hp = 0;
+    enemy.down = true;
+  }
+}
+stranded.terminals[0]!.done = true;
+stranded.terminals[0]!.progress = 100;
+for (let i = 0; i < 16; i++) stranded.update(0.05, idle, 1280, 800);
+const lead = stranded.actors.find((a) => a.id === "p0")!;
+const lag = stranded.actors.find((a) => a.id === "p1")!;
+lead.x = 22;
+lead.y = 12;
+stranded.doorsOpen[0] = true;
+stranded.update(0.05, idle, 1280, 800);
+lag.x = 8;
+lag.y = 12;
+const before = lead.x;
+stranded.setActive(1);
+assert(stranded.hero().x > 18, `swap handed control to a hero still behind at ${stranded.hero().x.toFixed(2)}`);
+assert(lead.x + 0.2 >= before, "previous player hero was pulled backward by the swap");
+
 console.log("partner follow regression passed", {
   stage: game.stage,
   hero: { x: hero().x, y: hero().y, room: roomOf(hero().x) },
