@@ -1,11 +1,13 @@
 import * as THREE from "three";
 import type { GroundMission } from "../game/ground";
 import type { Actor, Fx, Shot } from "../game/ground";
-import { makePanelMaps, makeSignTexture } from "./textures";
+import { makePanelMaps, makeSignTexture, makeStarTexture } from "./textures";
 import {
+  createFalcon,
   createHeroRig,
   createLeiaNpcRig,
   createOfficerRig,
+  createTie,
   createTrooperRig,
   createVaderRig,
   disposeObject,
@@ -17,6 +19,7 @@ interface LiveActor {
   lastX: number;
   lastY: number;
   swing: number;
+  down: boolean;
 }
 
 export class GroundRenderer {
@@ -33,14 +36,19 @@ export class GroundRenderer {
   private raycaster = new THREE.Raycaster();
   private groundPlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
   private builtAct: 1 | 2 | 0 = 0;
-  private boltGeo = new THREE.CapsuleGeometry(0.06, 0.28, 3, 6);
-  private sparkGeo = new THREE.SphereGeometry(0.08, 6, 6);
+  private boltGeo = new THREE.CapsuleGeometry(0.055, 0.32, 3, 6);
+  private sparkGeo = new THREE.SphereGeometry(0.07, 6, 6);
+  private smokeGeo = new THREE.SphereGeometry(1.3, 10, 8);
+  private followLight: THREE.PointLight | null = null;
+  private sun: THREE.DirectionalLight | null = null;
+  private placard: THREE.Mesh | null = null;
+  private wallSigns: THREE.Mesh[] = [];
 
   constructor() {
-    this.camera = new THREE.PerspectiveCamera(42, 1, 0.1, 120);
+    this.camera = new THREE.PerspectiveCamera(40, 1, 0.1, 140);
     this.scene.add(this.root);
     this.scene.background = new THREE.Color("#070b12");
-    this.scene.fog = new THREE.Fog("#070b12", 28, 64);
+    this.scene.fog = new THREE.Fog("#070b12", 26, 70);
   }
 
   resize(w: number, h: number): void {
@@ -74,21 +82,52 @@ export class GroundRenderer {
     if (this.builtAct !== game.act) this.build(game);
     const hero = game.actors.find((a) => a.id === `p${game.active}`) ?? game.actors[0];
     if (hero) {
-      const target = new THREE.Vector3(hero.x, 0.4, hero.y);
+      const target = new THREE.Vector3(hero.x, 0.55, hero.y);
       if (this.focus.lengthSq() < 0.001) this.focus.copy(target);
-      else this.focus.lerp(target, Math.min(1, dt * 8));
+      else this.focus.lerp(target, Math.min(1, dt * 7));
     }
-    const camX = Math.min(game.w - 1.6, Math.max(1.6, this.focus.x + 6.4));
-    const camZ = Math.min(game.h - 1.6, Math.max(1.6, this.focus.z + 6.4));
-    this.camera.position.set(camX, 11.2, camZ);
-    this.camera.lookAt(this.focus.x - 0.4, 0.7, this.focus.z - 0.8);
+    const portrait = this.camera.aspect < 0.85;
+    const cam = new THREE.Vector3(this.focus.x + (portrait ? 7.4 : 5.6), portrait ? 9.4 : 7.4, this.focus.z + (portrait ? 7.6 : 5.8));
+    cam.x = THREE.MathUtils.clamp(cam.x, 2.3, game.w - 2.3);
+    cam.z = THREE.MathUtils.clamp(cam.z, 2.3, game.h - 2.3);
+    if (Math.hypot(cam.x - this.focus.x, cam.z - this.focus.z) < 4.4) cam.y = 7.8;
+    this.camera.position.copy(cam);
+    this.camera.lookAt(this.focus.x - 0.15, 1.15, this.focus.z - 0.25);
+    if (this.placard) {
+      const portrait = this.camera.aspect < 0.85;
+      const short = this.camera.aspect > 1.9;
+      const detention = this.builtAct === 2;
+      this.placard.visible = !detention || portrait;
+      if (detention) {
+        this.placard.position.set(this.focus.x - 1.15, 1.95, this.focus.z - 3.3);
+      } else {
+        this.placard.position.set(
+          this.focus.x + (portrait ? -2.4 : short ? 3.4 : -3.6),
+          portrait ? 1.65 : short ? 1.85 : 2.55,
+          this.focus.z - (portrait ? 4.4 : short ? 2.6 : 2.4),
+        );
+      }
+      this.placard.lookAt(this.camera.position);
+    }
+    const hideWallSigns = this.builtAct === 2 && this.camera.aspect < 0.85;
+    for (const sign of this.wallSigns) sign.visible = !hideWallSigns;
+    if (this.sun) {
+      this.sun.position.set(this.focus.x + 10, 16, this.focus.z + 8);
+      this.sun.target.position.set(this.focus.x, 0, this.focus.z);
+      this.sun.target.updateMatrixWorld();
+    }
+    if (!this.followLight) {
+      this.followLight = new THREE.PointLight("#fff1d2", 1.15, 11);
+      this.root.add(this.followLight);
+    }
+    this.followLight.position.set(this.focus.x + 1.2, 3.4, this.focus.z + 1.4);
 
     const seen = new Set<string>();
     for (const actor of game.actors) {
       seen.add(actor.id);
       let live = this.actors.get(actor.id);
       if (!live) {
-        live = { rig: this.makeRig(actor), lastX: actor.x, lastY: actor.y, swing: 0 };
+        live = { rig: this.makeRig(actor), lastX: actor.x, lastY: actor.y, swing: 0, down: actor.down };
         this.root.add(live.rig.root);
         this.actors.set(actor.id, live);
       }
@@ -112,67 +151,101 @@ export class GroundRenderer {
     this.builtAct = 0;
   }
 
+  private addSign(text: string, x: number, y: number, z: number, rotY: number, w: number, color?: string, wall = true): THREE.Mesh {
+    const tex = makeSignTexture(text, color);
+    this.textures.push(tex);
+    const sign = new THREE.Mesh(
+      new THREE.PlaneGeometry(w, Math.max(0.72, w * 0.18)),
+      new THREE.MeshBasicMaterial({ map: tex, side: THREE.DoubleSide, toneMapped: false }),
+    );
+    sign.position.set(x, y, z);
+    sign.rotation.y = rotY;
+    this.root.add(sign);
+    if (wall) this.wallSigns.push(sign);
+    return sign;
+  }
+
   private build(game: GroundMission): void {
     this.clearRoot();
     this.builtAct = game.act;
     const floorMaps = makePanelMaps("floor");
     const wallMaps = makePanelMaps("wall");
     const grateMaps = makePanelMaps("grate");
-    this.textures.push(floorMaps.map, floorMaps.roughnessMap, floorMaps.normalMap, wallMaps.map, wallMaps.roughnessMap, wallMaps.normalMap, grateMaps.map, grateMaps.roughnessMap, grateMaps.normalMap);
+    this.textures.push(
+      floorMaps.map,
+      floorMaps.roughnessMap,
+      floorMaps.normalMap,
+      wallMaps.map,
+      wallMaps.roughnessMap,
+      wallMaps.normalMap,
+      grateMaps.map,
+      grateMaps.roughnessMap,
+      grateMaps.normalMap,
+    );
+    floorMaps.map.repeat.set(1, 1);
+    wallMaps.map.repeat.set(1, 2);
 
     const floorMat = new THREE.MeshStandardMaterial({
       map: floorMaps.map,
       roughnessMap: floorMaps.roughnessMap,
       normalMap: floorMaps.normalMap,
-      metalness: 0.55,
-      roughness: 0.42,
-      color: game.act === 2 ? "#9aa6b8" : "#a8b4c6",
+      metalness: 0.52,
+      roughness: 0.38,
+      color: game.act === 2 ? "#d5deea" : "#e0e7f2",
     });
     const grateMat = new THREE.MeshStandardMaterial({
       map: grateMaps.map,
       roughnessMap: grateMaps.roughnessMap,
       normalMap: grateMaps.normalMap,
-      metalness: 0.7,
-      roughness: 0.35,
-      color: "#8aa090",
+      metalness: 0.72,
+      roughness: 0.32,
+      color: "#b7c8be",
     });
     const wallMat = new THREE.MeshStandardMaterial({
       map: wallMaps.map,
       roughnessMap: wallMaps.roughnessMap,
       normalMap: wallMaps.normalMap,
-      metalness: 0.62,
-      roughness: 0.38,
-      color: game.act === 2 ? "#b7c2d2" : "#c0cad8",
+      metalness: 0.58,
+      roughness: 0.34,
+      color: game.act === 2 ? "#e4ebf5" : "#e8eef8",
     });
-    floorMaps.map.repeat.set(1, 1);
 
-    const hemi = new THREE.HemisphereLight("#e7f0ff", "#2a2218", 0.85);
-    const sun = new THREE.DirectionalLight("#fff4dc", 1.7);
-    sun.position.set(10, 18, 8);
+    const hemi = new THREE.HemisphereLight("#f2f7ff", "#3a3228", 1.35);
+    const sun = new THREE.DirectionalLight("#fff4e4", 1.85);
+    sun.position.set(12, 16, 10);
     sun.castShadow = true;
     sun.shadow.mapSize.set(1024, 1024);
+    sun.shadow.bias = -0.0006;
+    sun.shadow.normalBias = 0.035;
     sun.shadow.camera.near = 1;
-    sun.shadow.camera.far = 50;
-    sun.shadow.camera.left = -24;
-    sun.shadow.camera.right = 24;
-    sun.shadow.camera.top = 24;
-    sun.shadow.camera.bottom = -24;
-    this.root.add(hemi, sun);
+    sun.shadow.camera.far = 48;
+    sun.shadow.camera.left = -18;
+    sun.shadow.camera.right = 18;
+    sun.shadow.camera.top = 18;
+    sun.shadow.camera.bottom = -18;
+    this.sun = sun;
+    this.root.add(hemi, sun, sun.target);
 
     const floorGeo = new THREE.BoxGeometry(1, 0.12, 1);
-    const wallGeo = new THREE.BoxGeometry(1, 3.4, 1);
+    const wallGeo = new THREE.BoxGeometry(1, game.act === 2 ? 3.6 : 8.8, 1);
     const crateGeo = new THREE.BoxGeometry(0.78, 0.7, 0.78);
+    const stripH = game.act === 2 ? 2.7 : 5.6;
+    const stripGeoX = new THREE.BoxGeometry(0.08, stripH, 0.62);
+    const stripGeoZ = new THREE.BoxGeometry(0.62, stripH, 0.08);
+    const stripMat = new THREE.MeshStandardMaterial({ color: "#d5e8ff", emissive: "#b9d7ff", emissiveIntensity: 0.85 });
     let floors = 0;
     let walls = 0;
+    let grates = 0;
     for (let y = 0; y < game.h; y++) {
       for (let x = 0; x < game.w; x++) {
         const t = game.map[y]![x]!;
         if (t === 1) walls++;
+        else if (t === 5) grates++;
         else floors++;
       }
     }
-    const floorMesh = new THREE.InstancedMesh(floorGeo, floorMat, floors);
-    const grateMesh = new THREE.InstancedMesh(floorGeo, grateMat, Math.max(1, floors));
+    const floorMesh = new THREE.InstancedMesh(floorGeo, floorMat, Math.max(1, floors));
+    const grateMesh = new THREE.InstancedMesh(floorGeo, grateMat, Math.max(1, grates));
     const wallMesh = new THREE.InstancedMesh(wallGeo, wallMat, Math.max(1, walls));
     floorMesh.receiveShadow = true;
     grateMesh.receiveShadow = true;
@@ -182,6 +255,7 @@ export class GroundRenderer {
     let fi = 0;
     let gi = 0;
     let wi = 0;
+    const wallH = game.act === 2 ? 3.6 : 8.8;
     for (let y = 0; y < game.h; y++) {
       for (let x = 0; x < game.w; x++) {
         const t = game.map[y]![x]!;
@@ -190,15 +264,25 @@ export class GroundRenderer {
         dummy.scale.set(1, 1, 1);
         dummy.updateMatrix();
         if (t === 1) {
-          dummy.position.y = 1.7;
+          dummy.position.y = wallH / 2;
           dummy.updateMatrix();
           wallMesh.setMatrixAt(wi++, dummy.matrix);
-          if ((x + y) % 3 === 0) {
-            const strip = new THREE.Mesh(
-              new THREE.BoxGeometry(0.1, 2.4, 0.1),
-              new THREE.MeshStandardMaterial({ color: "#f4f7ff", emissive: "#e8f1ff", emissiveIntensity: 2.8 }),
-            );
-            strip.position.set(x + 0.5, 1.7, y + 0.5);
+          const dirs: [number, number][] = [
+            [1, 0],
+            [-1, 0],
+            [0, 1],
+            [0, -1],
+          ];
+          for (const [dx, dy] of dirs) {
+            const nx = x + dx;
+            const ny = y + dy;
+            if (nx < 0 || ny < 0 || nx >= game.w || ny >= game.h) continue;
+            if (game.map[ny]![nx] === 1) continue;
+            if ((x + y) % 2 !== 0) continue;
+            if (game.act === 2 && y <= 1 && x >= 2 && x <= 8) continue;
+            if (game.act === 1 && x === 0 && y >= 16 && y <= 20) continue;
+            const strip = new THREE.Mesh(dx !== 0 ? stripGeoX : stripGeoZ, stripMat);
+            strip.position.set(x + 0.5 + dx * 0.54, stripH * 0.52, y + 0.5 + dy * 0.54);
             this.root.add(strip);
           }
         } else if (t === 5) {
@@ -207,39 +291,72 @@ export class GroundRenderer {
           floorMesh.setMatrixAt(fi++, dummy.matrix);
         }
         if (t === 2) {
-          const crate = new THREE.Mesh(crateGeo, new THREE.MeshStandardMaterial({ color: "#8b95a6", metalness: 0.4, roughness: 0.45 }));
+          const crate = new THREE.Mesh(
+            crateGeo,
+            new THREE.MeshStandardMaterial({ color: "#7f8b9c", metalness: 0.45, roughness: 0.42 }),
+          );
           crate.position.set(x + 0.5, 0.4, y + 0.5);
           crate.castShadow = true;
           this.root.add(crate);
+          const band = new THREE.Mesh(
+            new THREE.BoxGeometry(0.82, 0.08, 0.82),
+            new THREE.MeshStandardMaterial({ color: "#c9a227", metalness: 0.4, roughness: 0.4 }),
+          );
+          band.position.set(x + 0.5, 0.4, y + 0.5);
+          this.root.add(band);
         }
         if (t === 3) {
           const term = new THREE.Mesh(
-            new THREE.BoxGeometry(0.55, 1.1, 0.4),
-            new THREE.MeshStandardMaterial({ color: "#12384a", emissive: "#1d6f99", emissiveIntensity: 0.8, metalness: 0.4, roughness: 0.35 }),
+            new THREE.BoxGeometry(0.58, 1.15, 0.42),
+            new THREE.MeshStandardMaterial({
+              color: "#12384a",
+              emissive: "#1d6f99",
+              emissiveIntensity: 0.95,
+              metalness: 0.42,
+              roughness: 0.32,
+            }),
           );
-          term.position.set(x + 0.5, 0.6, y + 0.5);
+          term.position.set(x + 0.5, 0.62, y + 0.5);
           term.castShadow = true;
           this.root.add(term);
           this.terminals.push(term);
-          const glow = new THREE.PointLight("#3ec6ff", 0.8, 3.5);
-          glow.position.set(x + 0.5, 1.1, y + 0.5);
+          const screen = new THREE.Mesh(
+            new THREE.PlaneGeometry(0.38, 0.28),
+            new THREE.MeshStandardMaterial({ color: "#7ee7ff", emissive: "#3ec6ff", emissiveIntensity: 1.6 }),
+          );
+          screen.position.set(x + 0.5, 0.95, y + 0.72);
+          this.root.add(screen);
+          const glow = new THREE.PointLight("#3ec6ff", 1.05, 4);
+          glow.position.set(x + 0.5, 1.2, y + 0.5);
           this.root.add(glow);
         }
         if (t === 4) {
           const door = new THREE.Mesh(
-            new THREE.BoxGeometry(0.2, 2.1, 0.9),
-            new THREE.MeshStandardMaterial({ color: "#5a3040", emissive: "#7a2030", emissiveIntensity: 0.45, metalness: 0.5, roughness: 0.35 }),
+            new THREE.BoxGeometry(0.22, 2.3, 0.95),
+            new THREE.MeshStandardMaterial({
+              color: "#5a3040",
+              emissive: "#7a2030",
+              emissiveIntensity: 0.55,
+              metalness: 0.55,
+              roughness: 0.32,
+            }),
           );
-          door.position.set(x + 0.5, 1.05, y + 0.5);
+          door.position.set(x + 0.5, 1.15, y + 0.5);
           this.root.add(door);
           this.doors.push(door);
         }
         if (t === 6) {
           const cell = new THREE.Mesh(
-            new THREE.BoxGeometry(0.9, 1.8, 0.9),
-            new THREE.MeshStandardMaterial({ color: "#3a2030", emissive: "#ff6b7a", emissiveIntensity: 0.25, transparent: true, opacity: 0.55 }),
+            new THREE.BoxGeometry(0.95, 1.9, 0.95),
+            new THREE.MeshStandardMaterial({
+              color: "#3a2030",
+              emissive: "#ff6b7a",
+              emissiveIntensity: 0.35,
+              transparent: true,
+              opacity: 0.5,
+            }),
           );
-          cell.position.set(x + 0.5, 0.9, y + 0.5);
+          cell.position.set(x + 0.5, 0.95, y + 0.5);
           this.root.add(cell);
         }
       }
@@ -249,45 +366,80 @@ export class GroundRenderer {
     wallMesh.count = wi;
     this.root.add(floorMesh, grateMesh, wallMesh);
 
-    const signText = game.act === 2 ? "DETENTION BLOCK AA-23" : "HANGAR BAY 327";
-    const signTex = makeSignTexture(signText);
-    this.textures.push(signTex);
-    const sign = new THREE.Mesh(
-      new THREE.PlaneGeometry(game.act === 2 ? 8 : 6, 0.9),
-      new THREE.MeshStandardMaterial({ map: signTex, emissive: "#88aacc", emissiveIntensity: 0.25 }),
-    );
-    sign.position.set(game.act === 2 ? 8 : 14, 2.5, game.act === 2 ? 2.2 : 2.2);
-    sign.scale.setScalar(1.05);
-    this.root.add(sign);
+    const under = new THREE.Mesh(new THREE.PlaneGeometry(game.w + 28, game.h + 28), floorMat);
+    under.rotation.x = -Math.PI / 2;
+    under.position.set(game.w / 2, -0.08, game.h / 2);
+    under.receiveShadow = true;
+    this.root.add(under);
+
     if (game.act === 2) {
-      const warnTex = makeSignTexture("AA-23 AUTHORIZED PERSONNEL ONLY", "#f5d76e");
-      this.textures.push(warnTex);
-      const warn = new THREE.Mesh(new THREE.PlaneGeometry(7.2, 0.7), new THREE.MeshStandardMaterial({ map: warnTex }));
-      warn.position.set(game.w - 4.2, 1.8, 6.2);
-      warn.rotation.y = -Math.PI / 2;
-      this.root.add(warn);
+      this.addSign("DETENTION BLOCK AA-23", 3.8, 2.42, 2.1, 0, 3.7);
+      this.addSign("AA-23 AUTHORIZED ONLY", 0.58, 2.28, 7.2, Math.PI / 2, 3.2, "#f5d76e");
+      this.placard = this.addSign("DETENTION BLOCK AA-23", 4.2, 2.2, 5.4, 0, 2.35, undefined, false);
     } else {
-      const ship = new THREE.Group();
-      const hull = new THREE.Mesh(new THREE.SphereGeometry(1.6, 16, 12), new THREE.MeshStandardMaterial({ color: "#9aa3b2", metalness: 0.55, roughness: 0.32 }));
-      hull.scale.set(2.4, 0.62, 1.15);
-      const nose = new THREE.Mesh(new THREE.SphereGeometry(0.55, 12, 10), new THREE.MeshStandardMaterial({ color: "#d5dbe6", metalness: 0.45, roughness: 0.3 }));
-      nose.position.set(1.7, 0.12, 0.15);
-      const cockpit = new THREE.Mesh(new THREE.SphereGeometry(0.32, 10, 8), new THREE.MeshStandardMaterial({ color: "#7ec8ff", emissive: "#3a88b8", emissiveIntensity: 0.5, transparent: true, opacity: 0.75 }));
-      cockpit.position.set(1.15, 0.42, 0.1);
-      const wing = new THREE.Mesh(new THREE.BoxGeometry(1.6, 0.08, 0.45), new THREE.MeshStandardMaterial({ color: "#7d8796", metalness: 0.4, roughness: 0.4 }));
-      wing.position.set(-0.2, 0.05, 0);
-      ship.add(hull, nose, cockpit, wing);
-      ship.position.set(8.5, 0.7, 16.5);
-      ship.rotation.y = -0.5;
-      this.root.add(ship);
+      this.placard = this.addSign("HANGAR BAY 327", 6.5, 2.7, 12.5, 0, 3.4, undefined, false);
+      const stars = makeStarTexture();
+      this.textures.push(stars);
+      const mouth = new THREE.Mesh(
+        new THREE.PlaneGeometry(10, 3.4),
+        new THREE.MeshBasicMaterial({ map: stars }),
+      );
+      mouth.position.set(18, 2.2, 0.52);
+      this.root.add(mouth);
+      const falcon = createFalcon();
+      falcon.position.set(8.2, 0.05, 16.6);
+      falcon.rotation.y = 1.05;
+      falcon.scale.setScalar(0.92);
+      this.root.add(falcon);
+      const tieA = createTie(false);
+      tieA.scale.setScalar(1.35);
+      tieA.position.set(20, 1.15, 10);
+      tieA.rotation.y = 0.4;
+      this.root.add(tieA);
+      const tieB = createTie(false);
+      tieB.scale.setScalar(1.25);
+      tieB.position.set(18.4, 1.15, 20.2);
+      tieB.rotation.y = -0.8;
+      this.root.add(tieB);
+      const pad = new THREE.Mesh(
+        new THREE.RingGeometry(2.4, 2.7, 32),
+        new THREE.MeshStandardMaterial({ color: "#d4af37", emissive: "#8a7020", emissiveIntensity: 0.35, side: THREE.DoubleSide }),
+      );
+      pad.rotation.x = -Math.PI / 2;
+      pad.position.set(8.2, 0.08, 16.6);
+      this.root.add(pad);
     }
 
-    const fill = new THREE.PointLight("#9ecbff", 1.1, 22);
-    fill.position.set(game.w * 0.4, 5, game.h * 0.4);
+    if (game.act === 1) {
+      const ceiling = new THREE.Mesh(
+        new THREE.PlaneGeometry(game.w - 1.2, game.h - 1.2),
+        new THREE.MeshStandardMaterial({ color: "#1a2230", metalness: 0.4, roughness: 0.55, side: THREE.DoubleSide }),
+      );
+      ceiling.rotation.x = Math.PI / 2;
+      ceiling.position.set(game.w / 2, 10.1, game.h / 2);
+      this.root.add(ceiling);
+      for (let i = 0; i < 5; i++) {
+        const lamp = new THREE.PointLight("#dce8ff", 1.35, 18);
+        lamp.position.set(6 + i * 6, 8.8, 8 + (i % 2) * 8);
+        this.root.add(lamp);
+        const panel = new THREE.Mesh(
+          new THREE.BoxGeometry(2.4, 0.08, 0.42),
+          new THREE.MeshStandardMaterial({ color: "#f4f8ff", emissive: "#dce8ff", emissiveIntensity: 2.4 }),
+        );
+        panel.position.set(6 + i * 6, 9.85, 8 + (i % 2) * 8);
+        this.root.add(panel);
+      }
+    }
+
+    const fill = new THREE.PointLight("#9ecbff", 1.45, 26);
+    fill.position.set(game.w * 0.4, 5.2, game.h * 0.4);
     this.root.add(fill);
-    const rim = new THREE.PointLight("#ffe6c2", 0.7, 16);
-    rim.position.set(game.w * 0.7, 4.5, game.h * 0.3);
+    const rim = new THREE.PointLight("#ffe6c2", 1.05, 20);
+    rim.position.set(game.w * 0.7, 4.6, game.h * 0.3);
     this.root.add(rim);
+    const heroLight = new THREE.PointLight("#fff4dc", 1.05, 12);
+    heroLight.position.set(game.act === 1 ? 12 : 4, 3.6, game.act === 1 ? 15 : 8);
+    this.root.add(heroLight);
   }
 
   private makeRig(actor: Actor): ActorRig {
@@ -303,50 +455,58 @@ export class GroundRenderer {
     live.lastX = actor.x;
     live.lastY = actor.y;
     live.rig.root.position.set(actor.x, 0.06, actor.y);
-    live.rig.root.scale.setScalar(actor.kind === "vader" ? 1.85 : 1.65);
+    live.rig.root.scale.setScalar(actor.kind === "vader" ? 2.05 : actor.charId === "r2" ? 1.75 : actor.charId === "chewie" ? 1.55 : 1.82);
     live.rig.root.rotation.y = Math.atan2(Math.cos(actor.facing), Math.sin(actor.facing));
-    const bob = moving ? Math.sin(time * 10) * 0.05 : Math.sin(time * 2) * 0.015;
+    const bob = moving ? Math.sin(time * 10) * 0.045 : Math.sin(time * 2) * 0.014;
     live.rig.body.position.y = bob;
-    const stride = moving ? Math.sin(time * 10) * 0.45 : 0;
+    const stride = moving ? Math.sin(time * 10) * 0.5 : 0;
     live.rig.leftLeg.rotation.x = stride;
     live.rig.rightLeg.rotation.x = -stride;
-    if (actor.attackCd > 0.18) live.swing = 0.22;
+    live.rig.leftArm.rotation.x = -stride * 0.7;
+    live.rig.rightArm.rotation.x = stride * 0.55;
+    if (actor.attackCd > 0.18) live.swing = 0.24;
     live.swing = Math.max(0, live.swing - dt);
-    if (live.rig.weapon) live.rig.weapon.rotation.x = live.swing > 0 ? -0.9 : 0;
+    if (live.rig.weapon) live.rig.weapon.rotation.z = live.swing > 0 ? -1.15 : 0;
+    const trail = live.rig.weapon?.getObjectByName("trail");
+    if (trail) trail.visible = live.swing > 0 && !actor.down;
     if (live.rig.saber) {
-      live.rig.saber.rotation.z = live.swing > 0 ? -0.8 : 0.15;
+      live.rig.rightArm.rotation.x = live.swing > 0 ? -1.25 : -0.42 + stride * 0.35;
+      live.rig.weapon!.rotation.x = live.swing > 0 ? 0.15 : 0.42;
     }
-    live.rig.root.visible = true;
-    live.rig.root.traverse((o) => {
-      const m = o as THREE.Mesh;
-      if (m.isMesh && m.material && "opacity" in m.material) {
-        const mat = m.material as THREE.MeshStandardMaterial;
-        mat.transparent = actor.down;
-        mat.opacity = actor.down ? 0.35 : 1;
-      }
-    });
-    if (live.rig.saberLight) live.rig.saberLight.intensity = actor.down ? 0 : actor.deflect > 0 ? 2.6 : 1.5;
+    if (live.down !== actor.down) {
+      live.down = actor.down;
+      live.rig.root.traverse((o) => {
+        const m = o as THREE.Mesh;
+        if (m.isMesh && m.material && "opacity" in m.material) {
+          const material = m.material as THREE.MeshStandardMaterial;
+          material.transparent = actor.down || material.opacity < 1;
+          material.opacity = actor.down ? 0.35 : material.userData.baseOpacity ?? 1;
+        }
+      });
+    }
+    if (live.rig.saberLight) live.rig.saberLight.intensity = actor.down ? 0 : actor.deflect > 0 ? 3.1 : 2.1;
+    if (live.rig.saberGlow) live.rig.saberGlow.visible = !actor.down;
   }
 
   private syncShots(shots: Shot[]): void {
     const live = new Set(shots);
     for (const shot of shots) {
-      let mesh = this.shots.get(shot);
-      if (!mesh) {
-        mesh = new THREE.Mesh(
+      let bolt = this.shots.get(shot);
+      if (!bolt) {
+        bolt = new THREE.Mesh(
           this.boltGeo,
-          new THREE.MeshStandardMaterial({ color: shot.color, emissive: shot.color, emissiveIntensity: 2.2, roughness: 0.3 }),
+          new THREE.MeshStandardMaterial({ color: shot.color, emissive: shot.color, emissiveIntensity: 2.6, roughness: 0.25 }),
         );
-        this.root.add(mesh);
-        this.shots.set(shot, mesh);
+        this.root.add(bolt);
+        this.shots.set(shot, bolt);
       }
-      mesh.position.set(shot.x, 0.7, shot.y);
-      mesh.lookAt(shot.x + shot.vx, 0.7, shot.y + shot.vy);
+      bolt.position.set(shot.x, 0.78, shot.y);
+      bolt.lookAt(shot.x + shot.vx, 0.78, shot.y + shot.vy);
     }
-    for (const [shot, mesh] of this.shots) {
+    for (const [shot, bolt] of this.shots) {
       if (!live.has(shot)) {
-        this.root.remove(mesh);
-        (mesh.material as THREE.Material).dispose();
+        this.root.remove(bolt);
+        (bolt.material as THREE.Material).dispose();
         this.shots.delete(shot);
       }
     }
@@ -355,13 +515,19 @@ export class GroundRenderer {
   private syncFx(game: GroundMission): void {
     for (const node of this.fxNodes) {
       this.root.remove(node);
-      disposeObject(node);
+      node.traverse((obj) => {
+        const mesh = obj as THREE.Mesh;
+        if (!mesh.isMesh) return;
+        if (mesh.geometry !== this.sparkGeo && mesh.geometry !== this.smokeGeo) mesh.geometry.dispose();
+        const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
+        for (const material of mats) material.dispose();
+      });
     }
     this.fxNodes = [];
     for (const f of game.fx) this.fxNodes.push(this.makeFx(f));
     for (const s of game.smoke) {
       const puff = new THREE.Mesh(
-        new THREE.SphereGeometry(1.3, 10, 8),
+        this.smokeGeo,
         new THREE.MeshStandardMaterial({ color: "#c5cedb", transparent: true, opacity: 0.28, roughness: 1 }),
       );
       puff.position.set(s.x, 0.8, s.y);
@@ -385,13 +551,13 @@ export class GroundRenderer {
   private makeFx(f: Fx): THREE.Object3D {
     const t = f.life / f.max;
     if (f.kind === "beam" && f.tx !== undefined && f.ty !== undefined) {
-      const start = new THREE.Vector3(f.x, 0.8, f.y);
-      const end = new THREE.Vector3(f.tx, 0.9, f.ty);
+      const start = new THREE.Vector3(f.x, 0.85, f.y);
+      const end = new THREE.Vector3(f.tx, 0.95, f.ty);
       const dir = end.clone().sub(start);
       const len = dir.length();
       const beam = new THREE.Mesh(
-        new THREE.CylinderGeometry(0.04, 0.04, len, 6),
-        new THREE.MeshStandardMaterial({ color: f.color, emissive: f.color, emissiveIntensity: 2 }),
+        new THREE.CylinderGeometry(0.07, 0.07, len, 8),
+        new THREE.MeshBasicMaterial({ color: f.color, toneMapped: false }),
       );
       beam.position.copy(start).add(end).multiplyScalar(0.5);
       beam.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), dir.normalize());
@@ -399,15 +565,15 @@ export class GroundRenderer {
       return beam;
     }
     const group = new THREE.Group();
-    const count = f.kind === "boom" ? 10 : 6;
+    const count = f.kind === "boom" ? 14 : 8;
     for (let i = 0; i < count; i++) {
       const spark = new THREE.Mesh(
         this.sparkGeo,
-        new THREE.MeshStandardMaterial({ color: f.color, emissive: f.color, emissiveIntensity: 1.6, transparent: true, opacity: t }),
+        new THREE.MeshStandardMaterial({ color: f.color, emissive: f.color, emissiveIntensity: 1.8, transparent: true, opacity: t }),
       );
       const ang = (i / count) * Math.PI * 2;
-      const rad = (1 - t) * (f.kind === "boom" ? 1.4 : 0.7);
-      spark.position.set(Math.cos(ang) * rad, 0.4 + (1 - t) * 0.5, Math.sin(ang) * rad);
+      const rad = (1 - t) * (f.kind === "boom" ? 1.6 : 0.75);
+      spark.position.set(Math.cos(ang) * rad, 0.45 + (1 - t) * 0.7, Math.sin(ang) * rad);
       group.add(spark);
     }
     group.position.set(f.x, 0.2, f.y);
@@ -419,15 +585,15 @@ export class GroundRenderer {
     game.terminals.forEach((term, i) => {
       const mesh = this.terminals[i];
       if (!mesh) return;
-      const mat = mesh.material as THREE.MeshStandardMaterial;
-      mat.emissive.set(term.done ? "#1f8a55" : "#1d6f99");
-      mat.color.set(term.done ? "#1f6f4a" : "#12384a");
+      const material = mesh.material as THREE.MeshStandardMaterial;
+      material.emissive.set(term.done ? "#1f8a55" : "#1d6f99");
+      material.color.set(term.done ? "#1f6f4a" : "#12384a");
     });
     for (const door of this.doors) {
-      const mat = door.material as THREE.MeshStandardMaterial;
-      mat.color.set(game.doorOpen ? "#1d5a3a" : "#5a3040");
-      mat.emissive.set(game.doorOpen ? "#2f8a55" : "#7a2030");
-      door.position.y = game.doorOpen ? 2.2 : 1.05;
+      const material = door.material as THREE.MeshStandardMaterial;
+      material.color.set(game.doorOpen ? "#1d5a3a" : "#5a3040");
+      material.emissive.set(game.doorOpen ? "#2f8a55" : "#7a2030");
+      door.position.y = game.doorOpen ? 2.4 : 1.15;
     }
   }
 
@@ -438,6 +604,10 @@ export class GroundRenderer {
     this.fxNodes = [];
     this.terminals = [];
     this.doors = [];
+    this.followLight = null;
+    this.sun = null;
+    this.placard = null;
+    this.wallSigns = [];
     while (this.root.children.length) {
       const child = this.root.children[0]!;
       this.root.remove(child);

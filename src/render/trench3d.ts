@@ -5,7 +5,7 @@ import { makePanelMaps, makeStarTexture } from "./textures";
 
 export class TrenchRenderer {
   readonly scene = new THREE.Scene();
-  readonly camera = new THREE.PerspectiveCamera(62, 1, 0.1, 220);
+  readonly camera = new THREE.PerspectiveCamera(58, 1, 0.1, 420);
   private root = new THREE.Group();
   private player = createXWing();
   private wingmen: THREE.Group[] = [];
@@ -13,16 +13,19 @@ export class TrenchRenderer {
   private bolts = new Map<object, THREE.Mesh>();
   private sparks: THREE.Mesh[] = [];
   private trench: THREE.Group | null = null;
-  private port: THREE.Mesh | null = null;
+  private port: THREE.Group | null = null;
+  private sky: THREE.Mesh | null = null;
+  private starField: THREE.Points | null = null;
   private textures: THREE.Texture[] = [];
-  private boltGeo = new THREE.CapsuleGeometry(0.05, 0.45, 3, 6);
+  private boltGeo = new THREE.CapsuleGeometry(0.055, 0.5, 3, 6);
+  private sparkGeo = new THREE.SphereGeometry(0.14, 6, 6);
   private built = false;
   private scroll = 0;
 
   constructor() {
     this.scene.add(this.root);
-    this.scene.background = new THREE.Color("#070b16");
-    this.scene.fog = new THREE.Fog("#070b16", 55, 170);
+    this.scene.background = new THREE.Color("#050814");
+    this.scene.fog = new THREE.Fog("#070b16", 96, 280);
   }
 
   resize(w: number, h: number): void {
@@ -33,23 +36,21 @@ export class TrenchRenderer {
   sync(game: TrenchRun, dt: number): void {
     if (!this.built) this.build(game);
     this.scroll += game.speed * dt * 0.35;
-    if (this.trench) {
-      this.trench.position.z = (this.scroll % 8) - 4;
-    }
+    if (this.trench) this.trench.position.z = (this.scroll % 8) - 4;
 
-    this.player.position.set(game.x, game.y + 0.15, 2.4);
-    this.player.rotation.z = THREE.MathUtils.clamp(-game.vx * 0.08, -0.55, 0.55);
-    this.player.rotation.x = THREE.MathUtils.clamp(game.vy * 0.06, -0.35, 0.35);
+    this.player.position.set(game.x, game.y + 0.05, 2.2);
+    this.player.rotation.z = THREE.MathUtils.clamp(-game.vx * 0.09, -0.55, 0.55);
+    this.player.rotation.x = THREE.MathUtils.clamp(game.vy * 0.07, -0.35, 0.35);
 
     while (this.wingmen.length < game.wingmen.length) {
       const wing = createXWing();
-      wing.scale.setScalar(0.82);
+      wing.scale.setScalar(0.78);
       this.root.add(wing);
       this.wingmen.push(wing);
     }
     game.wingmen.forEach((w, i) => {
       const mesh = this.wingmen[i]!;
-      mesh.position.set(game.x + w.x, game.y + w.y, 3.4);
+      mesh.position.set(game.x + w.x, game.y + w.y, 3.6);
       mesh.rotation.z = this.player.rotation.z * 0.7;
     });
 
@@ -59,12 +60,16 @@ export class TrenchRenderer {
       let mesh = this.foes.get(foe);
       if (!mesh) {
         mesh = foe.kind === "turret" ? createTurret() : createTie(foe.kind === "vader");
-        mesh.scale.setScalar(foe.kind === "turret" ? 1.7 : foe.kind === "vader" ? 2.4 : 2.1);
+        mesh.scale.setScalar(foe.kind === "turret" ? 1.55 : foe.kind === "vader" ? 2.35 : 2.15);
         this.root.add(mesh);
         this.foes.set(foe, mesh);
       }
       mesh.position.set(foe.x, foe.y, -foe.z);
-      if (foe.kind !== "turret") mesh.rotation.y = Math.sin(game.time * 1.4 + foe.z) * 0.2;
+      if (foe.kind === "turret") mesh.rotation.y = foe.x < 0 ? Math.PI / 2 : -Math.PI / 2;
+      else {
+        mesh.rotation.y = Math.sin(game.time * 1.4 + foe.z) * 0.18;
+        mesh.rotation.z = Math.sin(game.time * 1.1 + foe.x) * 0.12;
+      }
     }
     for (const [foe, mesh] of this.foes) {
       if (!seen.has(foe)) {
@@ -81,13 +86,14 @@ export class TrenchRenderer {
         const color = bolt.torpedo ? "#ffe08a" : bolt.team === "rebel" ? "#ff4d5a" : "#39ff7a";
         mesh = new THREE.Mesh(
           this.boltGeo,
-          new THREE.MeshStandardMaterial({ color, emissive: color, emissiveIntensity: 2.2 }),
+          new THREE.MeshStandardMaterial({ color, emissive: color, emissiveIntensity: 2.4 }),
         );
-        if (bolt.torpedo) mesh.scale.set(1.6, 1.8, 1.6);
+        if (bolt.torpedo) mesh.scale.set(1.8, 2.1, 1.8);
         this.root.add(mesh);
         this.bolts.set(bolt, mesh);
       }
       mesh.position.set(bolt.x, bolt.y, -bolt.z);
+      mesh.rotation.x = Math.PI / 2;
     }
     for (const [bolt, mesh] of this.bolts) {
       if (!liveBolts.has(bolt)) {
@@ -104,8 +110,8 @@ export class TrenchRenderer {
     this.sparks = [];
     for (const s of game.sparks) {
       const mesh = new THREE.Mesh(
-        new THREE.SphereGeometry(0.12, 6, 6),
-        new THREE.MeshStandardMaterial({ color: s.color, emissive: s.color, emissiveIntensity: 1.8 }),
+        this.sparkGeo,
+        new THREE.MeshStandardMaterial({ color: s.color, emissive: s.color, emissiveIntensity: 2 }),
       );
       mesh.position.set(s.x, s.y, -s.z);
       this.root.add(mesh);
@@ -113,16 +119,23 @@ export class TrenchRenderer {
     }
 
     if (this.port) {
-      const z = Math.max(18, Math.min(120, game.distance / 160));
+      const z = Math.max(18, Math.min(128, game.distance / 150));
       this.port.position.set(0, 0.2, -z);
-      const mat = this.port.material as THREE.MeshStandardMaterial;
-      mat.emissive.set(game.locked ? "#ff5a4a" : "#ffbf4a");
-      mat.emissiveIntensity = game.locked ? 2.2 : 1.1;
-      if (game.won) this.port.scale.setScalar(1.6);
+      const core = this.port.getObjectByName("core") as THREE.Mesh | undefined;
+      if (core) {
+        const mat = core.material as THREE.MeshStandardMaterial;
+        mat.emissive.set(game.locked ? "#ff5a4a" : "#ffbf4a");
+        mat.emissiveIntensity = game.locked ? 2.8 : 1.8;
+      }
+      const glow = this.port.getObjectByName("glow") as THREE.PointLight | undefined;
+      if (glow) glow.intensity = game.locked ? 3.4 : 1.8;
+      if (game.won) this.port.scale.setScalar(2.1);
     }
 
-    this.camera.position.set(game.x * 0.35, game.y * 0.25 + 1.15, 5.4);
-    this.camera.lookAt(game.x * 0.2, game.y * 0.15 - 0.2, -10);
+    this.camera.position.set(game.x * 0.28, game.y * 0.22 + 1.15, 6.4);
+    this.camera.lookAt(game.x * 0.18, game.y * 0.12 - 0.05, -14);
+    if (this.sky) this.sky.position.copy(this.camera.position);
+    if (this.starField) this.starField.position.copy(this.camera.position);
   }
 
   drawRadar(game: TrenchRun): void {
@@ -138,6 +151,10 @@ export class TrenchRenderer {
     const ctx = canvas.getContext("2d");
     if (!ctx) return;
     ctx.clearRect(0, 0, 92, 92);
+    ctx.strokeStyle = "rgba(255,191,74,0.35)";
+    ctx.beginPath();
+    ctx.arc(46, 46, 28, 0, Math.PI * 2);
+    ctx.stroke();
     ctx.fillStyle = "#5dff8a";
     ctx.beginPath();
     ctx.moveTo(46, 40);
@@ -146,9 +163,9 @@ export class TrenchRenderer {
     ctx.closePath();
     ctx.fill();
     for (const foe of game.foes) {
-      const rx = 46 + (foe.x - game.x) * 8;
-      const ry = 46 - foe.z * 0.22;
-      ctx.fillStyle = "#ffbf4a";
+      const rx = 46 + (foe.x - game.x) * 7;
+      const ry = 50 - (foe.z / 160) * 38;
+      ctx.fillStyle = foe.kind === "turret" ? "#ffbf4a" : foe.kind === "vader" ? "#ff4d5a" : "#ffe08a";
       ctx.fillRect(rx, ry, 3, 3);
     }
   }
@@ -166,6 +183,12 @@ export class TrenchRenderer {
     for (const tex of this.textures) tex.dispose();
     this.textures = [];
     this.player = createXWing();
+    this.sky = null;
+    this.starField = null;
+    this.boltGeo.dispose();
+    this.sparkGeo.dispose();
+    this.boltGeo = new THREE.CapsuleGeometry(0.055, 0.5, 3, 6);
+    this.sparkGeo = new THREE.SphereGeometry(0.14, 6, 6);
   }
 
   private build(game: TrenchRun): void {
@@ -173,70 +196,120 @@ export class TrenchRenderer {
     const maps = makePanelMaps("trench");
     const stars = makeStarTexture();
     this.textures.push(maps.map, maps.roughnessMap, maps.normalMap, stars);
-    maps.map.repeat.set(2, 18);
-    maps.normalMap.repeat.set(2, 18);
-    maps.roughnessMap.repeat.set(2, 18);
+    maps.map.repeat.set(3, 22);
+    maps.normalMap.repeat.set(3, 22);
+    maps.roughnessMap.repeat.set(3, 22);
 
     const sky = new THREE.Mesh(
-      new THREE.SphereGeometry(160, 24, 16),
-      new THREE.MeshBasicMaterial({ map: stars, side: THREE.BackSide }),
+      new THREE.SphereGeometry(300, 32, 20),
+      new THREE.MeshBasicMaterial({ map: stars, side: THREE.BackSide, fog: false, toneMapped: false }),
     );
+    this.sky = sky;
     this.root.add(sky);
+    const starCount = 700;
+    const starPos = new Float32Array(starCount * 3);
+    for (let i = 0; i < starCount; i++) {
+      const r = 40 + Math.random() * 90;
+      const theta = Math.random() * Math.PI * 2;
+      const phi = Math.random() * Math.PI * 0.55;
+      starPos[i * 3] = Math.cos(theta) * Math.sin(phi) * r;
+      starPos[i * 3 + 1] = Math.cos(phi) * r * 0.55 + 8;
+      starPos[i * 3 + 2] = Math.sin(theta) * Math.sin(phi) * r - 20;
+    }
+    const starGeo = new THREE.BufferGeometry();
+    starGeo.setAttribute("position", new THREE.BufferAttribute(starPos, 3));
+    this.starField = new THREE.Points(
+      starGeo,
+      new THREE.PointsMaterial({ color: "#f4f7ff", size: 0.55, sizeAttenuation: true, fog: false, toneMapped: false }),
+    );
+    this.root.add(this.starField);
 
-    const hemi = new THREE.HemisphereLight("#d5e4ff", "#1a120c", 0.7);
-    const sun = new THREE.DirectionalLight("#fff1d2", 1.45);
-    sun.position.set(6, 10, 4);
+    const hemi = new THREE.HemisphereLight("#dce8ff", "#1a140e", 1.05);
+    const sun = new THREE.DirectionalLight("#fff4e0", 1.85);
+    sun.position.set(6, 14, 5);
     this.root.add(hemi, sun);
 
     const wallMat = new THREE.MeshStandardMaterial({
       map: maps.map,
       roughnessMap: maps.roughnessMap,
       normalMap: maps.normalMap,
-      metalness: 0.62,
-      roughness: 0.4,
-      color: "#b7c2d0",
+      metalness: 0.66,
+      roughness: 0.36,
+      color: "#c5d0de",
     });
     const floorMat = wallMat.clone();
-    floorMat.color = new THREE.Color("#6d7888");
+    floorMat.color = new THREE.Color("#7d8a9c");
+    const deckMat = wallMat.clone();
+    deckMat.color = new THREE.Color("#9aa8ba");
 
     this.trench = new THREE.Group();
-    const floor = new THREE.Mesh(new THREE.BoxGeometry(8.2, 0.4, 180), floorMat);
-    floor.position.set(0, -2.6, -80);
-    const left = new THREE.Mesh(new THREE.BoxGeometry(0.7, 7.2, 180), wallMat);
-    left.position.set(-4.2, 0.8, -80);
-    const right = new THREE.Mesh(new THREE.BoxGeometry(0.7, 7.2, 180), wallMat);
-    right.position.set(4.2, 0.8, -80);
-    this.trench.add(floor, left, right);
-    const greebleMat = new THREE.MeshStandardMaterial({ color: "#6d7888", metalness: 0.5, roughness: 0.4 });
-    for (let z = -6; z > -170; z -= 6) {
-      const boxL = new THREE.Mesh(new THREE.BoxGeometry(0.35, 0.7, 1.4), greebleMat);
-      boxL.position.set(-3.7, -0.4 + ((Math.abs(z) / 6) % 3) * 0.5, z);
+    const floor = new THREE.Mesh(new THREE.BoxGeometry(8.6, 0.4, 220), floorMat);
+    floor.position.set(0, -3.15, -96);
+    const left = new THREE.Mesh(new THREE.BoxGeometry(0.9, 11.4, 220), wallMat);
+    left.position.set(-4.4, 2.2, -96);
+    const right = new THREE.Mesh(new THREE.BoxGeometry(0.9, 11.4, 220), wallMat);
+    right.position.set(4.4, 2.2, -96);
+    const lipL = new THREE.Mesh(new THREE.BoxGeometry(4.2, 0.42, 220), wallMat);
+    lipL.position.set(-6.7, 7.85, -96);
+    const lipR = new THREE.Mesh(new THREE.BoxGeometry(4.2, 0.42, 220), wallMat);
+    lipR.position.set(6.7, 7.85, -96);
+    const deckL = new THREE.Mesh(new THREE.BoxGeometry(22, 0.55, 220), deckMat);
+    deckL.position.set(-16.2, 8.05, -96);
+    const deckR = new THREE.Mesh(new THREE.BoxGeometry(22, 0.55, 220), deckMat);
+    deckR.position.set(16.2, 8.05, -96);
+    this.trench.add(floor, left, right, lipL, lipR, deckL, deckR);
+
+    const greebleMat = new THREE.MeshStandardMaterial({ color: "#5c6776", metalness: 0.52, roughness: 0.38 });
+    const ribMat = new THREE.MeshStandardMaterial({ color: "#3e4856", metalness: 0.5, roughness: 0.4 });
+    for (let z = -6; z > -200; z -= 5) {
+      const boxL = new THREE.Mesh(new THREE.BoxGeometry(0.48, 0.95, 1.6), greebleMat);
+      boxL.position.set(-3.82, -0.55 + ((Math.abs(z) / 5) % 5) * 0.7, z);
       const boxR = boxL.clone();
-      boxR.position.x = 3.7;
-      this.trench.add(boxL, boxR);
+      boxR.position.x = 3.82;
+      const ribL = new THREE.Mesh(new THREE.BoxGeometry(0.14, 9.2, 0.2), ribMat);
+      ribL.position.set(-3.88, 2.1, z + 2.2);
+      const ribR = ribL.clone();
+      ribR.position.x = 3.88;
+      const towerL = new THREE.Mesh(new THREE.BoxGeometry(1.4, 1.1 + ((Math.abs(z) / 5) % 3) * 0.45, 1.8), greebleMat);
+      towerL.position.set(-9.4, 8.7, z);
+      const towerR = towerL.clone();
+      towerR.position.x = 9.4;
+      this.trench.add(boxL, boxR, ribL, ribR, towerL, towerR);
     }
 
-    const stripMat = new THREE.MeshStandardMaterial({ color: "#dfe7f5", emissive: "#cfe0ff", emissiveIntensity: 1.4 });
-    for (let z = -8; z > -160; z -= 8) {
-      const l = new THREE.Mesh(new THREE.BoxGeometry(0.08, 1.4, 0.08), stripMat);
-      l.position.set(-3.8, 1.1, z);
+    const stripMat = new THREE.MeshStandardMaterial({ color: "#dfe7f5", emissive: "#cfe0ff", emissiveIntensity: 1.85, toneMapped: false });
+    for (let z = -8; z > -196; z -= 7) {
+      const l = new THREE.Mesh(new THREE.BoxGeometry(0.08, 2.1, 0.08), stripMat);
+      l.position.set(-3.86, 1.6, z);
       const r = l.clone();
-      r.position.x = 3.8;
+      r.position.x = 3.86;
       this.trench.add(l, r);
     }
     this.root.add(this.trench);
 
-    this.port = new THREE.Mesh(
-      new THREE.CylinderGeometry(0.55, 0.55, 0.18, 20),
-      new THREE.MeshStandardMaterial({ color: "#1a1f28", emissive: "#ffbf4a", emissiveIntensity: 1.1 }),
+    this.port = new THREE.Group();
+    const core = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.78, 0.78, 0.24, 22),
+      new THREE.MeshStandardMaterial({ color: "#1a1f28", emissive: "#ffbf4a", emissiveIntensity: 1.8, toneMapped: false }),
     );
-    this.port.rotation.x = Math.PI / 2;
+    core.name = "core";
+    core.rotation.x = Math.PI / 2;
+    const ring = new THREE.Mesh(
+      new THREE.TorusGeometry(0.98, 0.08, 8, 24),
+      new THREE.MeshStandardMaterial({ color: "#ffbf4a", emissive: "#ffbf4a", emissiveIntensity: 1.5, toneMapped: false }),
+    );
+    const glow = new THREE.PointLight("#ffbf4a", 1.8, 16);
+    glow.name = "glow";
+    this.port.add(core, ring, glow);
     this.root.add(this.port);
     this.root.add(this.player);
 
-    const engineLight = new THREE.PointLight("#7ad0ff", 0.6, 20);
-    engineLight.position.set(0, 2, 4);
+    const engineLight = new THREE.PointLight("#ff4d8d", 1.1, 18);
+    engineLight.position.set(0, 0.4, 4.4);
     this.root.add(engineLight);
+    const trenchLight = new THREE.PointLight("#cfe0ff", 1.15, 32);
+    trenchLight.position.set(0, 4.2, -10);
+    this.root.add(trenchLight);
     void game;
   }
 }

@@ -82,6 +82,7 @@ button:hover:not(:disabled) { filter: brightness(1.08); }
 
 .hud { position: absolute; inset: 0; pointer-events: none; }
 .hud-top { position: absolute; top: max(8px, env(safe-area-inset-top)); left: 8px; right: 88px; display: flex; justify-content: space-between; gap: 8px; align-items: flex-start; }
+.hud .portraits, .hud .banner, .hud .chip { background: rgba(6, 10, 20, 0.55); border-radius: 12px; padding: 4px 6px; }
 .hud .mute-btn, .trench-hud .mute-btn { top: max(8px, env(safe-area-inset-top)); right: 8px; }
 .portraits { display: flex; gap: 8px; pointer-events: auto; }
 .portrait {
@@ -136,12 +137,12 @@ button:hover:not(:disabled) { filter: brightness(1.08); }
 .touch-actions { display: none; }
 
 .trench-hud { position: absolute; inset: 0; pointer-events: none; color: var(--amber); font-family: "Courier New", monospace; text-shadow: 0 0 8px rgba(255,191,74,0.45); }
-.trench-hud .tl { position: absolute; top: 12px; left: 12px; font-size: 12px; line-height: 1.5; }
+.trench-hud .tl { position: absolute; top: 12px; left: 16px; font-size: 12px; line-height: 1.5; }
 .trench-hud .tc { position: absolute; top: 10px; left: 50%; transform: translateX(-50%); width: min(420px, 70vw); }
 .compass { height: 18px; border: 1px solid rgba(255,191,74,0.5); position: relative; overflow: hidden; }
 .compass i { position: absolute; top: 0; width: 2px; height: 100%; background: var(--amber); }
 .trench-hud .tr { position: absolute; top: 52px; right: 12px; text-align: right; font-size: 12px; }
-.trench-hud .ml { position: absolute; top: 28%; left: 12px; font-size: 12px; }
+.trench-hud .ml { position: absolute; top: 28%; left: 16px; font-size: 12px; }
 .shields { display: flex; gap: 3px; margin-top: 6px; }
 .shields b { width: 10px; height: 16px; background: #16324d; display: block; }
 .shields b.on { background: #4db2ff; }
@@ -187,12 +188,12 @@ input.code {
 
 @media (pointer: coarse), (max-width: 900px) {
   .stick { display: block; }
-  .trench-hud .radar { left: 12px; bottom: 148px; }
-  .trench-hud .br { right: 12px; bottom: 176px; max-width: 42vw; }
-  .abilities { right: 8px; bottom: max(18px, env(safe-area-inset-bottom)); grid-template-columns: repeat(2, 68px); }
-  .ability { height: 68px; }
+  .trench-hud .radar { left: 12px; bottom: 156px; }
+  .trench-hud .br { right: 12px; bottom: 188px; max-width: 42vw; }
+  .abilities { right: 8px; bottom: max(18px, env(safe-area-inset-bottom)); grid-template-columns: repeat(2, 64px); }
+  .ability { height: 64px; }
   .touch-actions {
-    position: absolute; right: 156px; bottom: max(22px, env(safe-area-inset-bottom));
+    position: absolute; right: 148px; bottom: max(22px, env(safe-area-inset-bottom));
     display: flex; flex-direction: column; gap: 8px; pointer-events: auto;
   }
   .touch-btn { min-width: 74px; }
@@ -201,16 +202,29 @@ input.code {
   .hud-top { right: 112px; }
 }
 
+@media (orientation: landscape) and (max-height: 500px) {
+  .hud-top { top: 6px; }
+  .abilities { bottom: 10px; }
+  .touch-actions { right: 168px; bottom: 14px; }
+  .stick { width: 96px; height: 96px; bottom: 10px; }
+  .trench-hud .radar { left: 12px; bottom: 118px; width: 78px; height: 78px; }
+  .trench-hud .br { right: 12px; bottom: 128px; }
+  .trench-hud .touch-actions { right: 12px; bottom: 12px; }
+  .trench-hud .bc { bottom: 8px; }
+}
+
 @media (orientation: portrait) and (max-width: 700px) {
   .hud-top { flex-wrap: wrap; right: 8px; top: 52px; }
   .banner { order: -1; width: 100%; padding-right: 0; }
   .chip { order: 3; }
-  .abilities { right: 8px; bottom: 148px; }
-  .touch-actions { right: 156px; bottom: 156px; }
+  .abilities { right: 8px; bottom: 168px; }
+  .hud .touch-actions { left: 140px; right: auto; bottom: 28px; }
   .stick { left: 12px; bottom: 18px; }
   .trench-hud .tl, .trench-hud .tr { top: 52px; }
-  .trench-hud .br { right: 12px; bottom: 228px; max-width: 46vw; }
+  .trench-hud .radar { left: 12px; bottom: 236px; }
+  .trench-hud .br { left: auto; right: 12px; bottom: 228px; max-width: 62vw; text-align: right; background: rgba(8, 10, 6, 0.62); padding: 4px 6px; border-radius: 8px; }
   .trench-hud .mr { top: 22%; }
   .trench-hud .bc { bottom: 22px; }
-  .trench-hud .touch-actions { right: 12px; bottom: 86px; }
+  .trench-hud .touch-actions { right: 12px; bottom: 92px; }
+  .trench-hud .ml { top: 24%; }
 }

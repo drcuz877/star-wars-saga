@@ -131,6 +131,11 @@ export class GroundMission {
       for (let y = 7; y < 12; y++) this.map[y]![5] = 2;
       this.map[3]![18] = 3;
       this.terminals.push({ x: 18, y: 3, progress: 0, done: false, label: "TRACTOR BEAM" });
+      for (let y = 14; y < 19; y++) {
+        for (let x = 10; x < 16; x++) {
+          if (this.map[y]![x] === 0) this.map[y]![x] = 5;
+        }
+      }
       this.map[12]![this.w - 2] = 4;
       for (let y = 10; y < 16; y++) this.map[y]![this.w - 2] = 4;
     } else {
@@ -162,8 +167,8 @@ export class GroundMission {
   }
 
   private spawnSquad(): void {
-    const sx = this.act === 1 ? 12 : 3;
-    const sy = this.act === 1 ? 20 : 8;
+    const sx = this.act === 1 ? 11 : 3;
+    const sy = this.act === 1 ? 15 : 8;
     this.squad.forEach((id, i) => {
       const def = CHARACTERS[id];
       this.actors.push({
@@ -171,8 +176,8 @@ export class GroundMission {
         team: "rebel",
         kind: "hero",
         charId: id,
-        x: sx + i * 0.8,
-        y: sy + (i % 2) * 0.7,
+        x: sx + (i % 2) * 1.15,
+        y: sy + Math.floor(i / 2) * 1.15,
         hp: def.maxHp,
         maxHp: def.maxHp,
         r: def.radius / TILE,
@@ -846,327 +851,6 @@ export class GroundMission {
     const wx = (y / (TILE * 0.5) + x / TILE) / 2;
     const wy = (y / (TILE * 0.5) - x / TILE) / 2;
     return { x: wx, y: wy };
-  }
-
-  draw(ctx: CanvasRenderingContext2D, viewW: number, viewH: number): void {
-    ctx.fillStyle = this.act === 1 ? "#0b1018" : "#07090f";
-    ctx.fillRect(0, 0, viewW, viewH);
-    const ox = viewW / 2;
-    const oy = viewH / 2;
-
-    const tiles: { x: number; y: number; t: Tile }[] = [];
-    for (let y = 0; y < this.h; y++) for (let x = 0; x < this.w; x++) tiles.push({ x, y, t: this.map[y]![x]! });
-    tiles.sort((a, b) => a.x + a.y - (b.x + b.y));
-    for (const tile of tiles) this.drawTile(ctx, tile.x, tile.y, tile.t, ox, oy);
-
-    if (this.act === 2) {
-      this.drawLabel(ctx, 20, 2.2, "DETENTION BLOCK AA-23", ox, oy, "#d7dde8");
-      this.drawLabel(ctx, this.w - 4.5, 6.2, "AA-23 AUTHORIZED PERSONNEL ONLY", ox, oy, "#f5d76e");
-    } else {
-      this.drawLabel(ctx, 16, 2.2, "HANGAR BAY 327", ox, oy, "#d7dde8");
-      this.drawFreighter(ctx, ox, oy);
-    }
-
-    const drawables: { z: number; draw: () => void }[] = [];
-    for (const s of this.smoke) {
-      drawables.push({
-        z: s.x + s.y,
-        draw: () => {
-          const p = this.toScreen(s.x, s.y, this.camX, this.camY);
-          ctx.fillStyle = "rgba(180,190,210,0.28)";
-          ctx.beginPath();
-          ctx.ellipse(p.x + ox, p.y + oy, 46, 24, 0, 0, Math.PI * 2);
-          ctx.fill();
-        },
-      });
-    }
-    for (const a of this.actors) {
-      if (a.kind === "leia" && this.leiaRescued === false && this.act === 2) {
-        /* drawn */
-      }
-      drawables.push({ z: a.x + a.y + 0.2, draw: () => this.drawActor(ctx, a, ox, oy) });
-    }
-    for (const s of this.shots) {
-      drawables.push({
-        z: s.x + s.y + 0.4,
-        draw: () => {
-          const p = this.toScreen(s.x, s.y, this.camX, this.camY);
-          ctx.fillStyle = s.color;
-          ctx.shadowColor = s.color;
-          ctx.shadowBlur = 10;
-          ctx.beginPath();
-          ctx.ellipse(p.x + ox, p.y + oy, 6, 3, Math.atan2(s.vy, s.vx), 0, Math.PI * 2);
-          ctx.fill();
-          ctx.shadowBlur = 0;
-        },
-      });
-    }
-    drawables.sort((a, b) => a.z - b.z);
-    for (const d of drawables) d.draw();
-
-    for (const f of this.fx) this.drawFx(ctx, f, ox, oy);
-
-    if (this.senseT > 0) {
-      for (const t of this.terminals) {
-        const p = this.toScreen(t.x + 0.5, t.y + 0.5, this.camX, this.camY);
-        ctx.strokeStyle = "#7ee7ff";
-        ctx.lineWidth = 2;
-        ctx.beginPath();
-        ctx.arc(p.x + ox, p.y + oy - 18, 16 + Math.sin(this.time * 8) * 3, 0, Math.PI * 2);
-        ctx.stroke();
-      }
-    }
-  }
-
-  private drawTile(ctx: CanvasRenderingContext2D, x: number, y: number, t: Tile, ox: number, oy: number): void {
-    const p = this.toScreen(x, y, this.camX, this.camY);
-    const sx = p.x + ox;
-    const sy = p.y + oy;
-    const hw = TILE;
-    const hh = TILE * 0.5;
-    const iso = (fill: string, stroke?: string) => {
-      ctx.beginPath();
-      ctx.moveTo(sx, sy);
-      ctx.lineTo(sx + hw, sy + hh);
-      ctx.lineTo(sx, sy + hh * 2);
-      ctx.lineTo(sx - hw, sy + hh);
-      ctx.closePath();
-      ctx.fillStyle = fill;
-      ctx.fill();
-      if (stroke) {
-        ctx.strokeStyle = stroke;
-        ctx.stroke();
-      }
-    };
-    if (t === 1) {
-      iso(this.act === 2 ? "#1a2230" : "#151b27", "#2a3548");
-      ctx.fillStyle = this.act === 2 ? "#243044" : "#1c2433";
-      ctx.fillRect(sx - 2, sy - 18, 4, 22);
-      if (this.act === 2 && (x + y) % 4 === 0) {
-        ctx.fillStyle = "rgba(230,240,255,0.85)";
-        ctx.fillRect(sx - 1.5, sy - 26, 3, 22);
-      }
-      return;
-    }
-    const floor = t === 5 ? "#1a2420" : (x + y) % 2 === 0 ? "#2a3344" : "#242c3b";
-    iso(floor, "rgba(255,255,255,0.04)");
-    if (t === 2) {
-      ctx.fillStyle = "#6a7386";
-      ctx.beginPath();
-      ctx.moveTo(sx, sy - 8);
-      ctx.lineTo(sx + 12, sy + 2);
-      ctx.lineTo(sx, sy + 12);
-      ctx.lineTo(sx - 12, sy + 2);
-      ctx.closePath();
-      ctx.fill();
-      ctx.strokeStyle = "#c5cede";
-      ctx.stroke();
-    }
-    if (t === 3) {
-      const term = this.terminals.find((tm) => tm.x === x && tm.y === y);
-      ctx.fillStyle = term?.done ? "#1f6f4a" : "#12384a";
-      ctx.fillRect(sx - 9, sy - 6, 18, 16);
-      ctx.fillStyle = term?.done ? "#5dffb0" : "#3ec6ff";
-      ctx.fillRect(sx - 6, sy - 2, 12, 6);
-    }
-    if (t === 4) {
-      ctx.fillStyle = this.doorOpen ? "#1d3a2a" : "#3a2030";
-      ctx.fillRect(sx - 12, sy - 16, 24, 28);
-    }
-    if (t === 6) {
-      ctx.strokeStyle = this.leiaRescued ? "#5dffb0" : "#ff6b7a";
-      ctx.strokeRect(sx - 12, sy - 10, 24, 22);
-    }
-  }
-
-  private drawFreighter(ctx: CanvasRenderingContext2D, ox: number, oy: number): void {
-    const p = this.toScreen(8.5, 16.5, this.camX, this.camY);
-    const x = p.x + ox;
-    const y = p.y + oy;
-    ctx.save();
-    ctx.translate(x, y);
-    ctx.fillStyle = "#8b93a3";
-    ctx.beginPath();
-    ctx.ellipse(0, 0, 54, 22, -0.4, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.fillStyle = "#c5cede";
-    ctx.beginPath();
-    ctx.ellipse(18, -8, 16, 10, -0.4, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.fillStyle = "#3a4252";
-    ctx.fillRect(-8, -4, 18, 8);
-    ctx.restore();
-  }
-
-  private drawLabel(ctx: CanvasRenderingContext2D, x: number, y: number, text: string, ox: number, oy: number, color: string): void {
-    const p = this.toScreen(x, y, this.camX, this.camY);
-    ctx.fillStyle = color;
-    ctx.font = "bold 11px Trebuchet MS";
-    ctx.textAlign = "center";
-    ctx.fillText(text, p.x + ox, p.y + oy);
-  }
-
-  private drawActor(ctx: CanvasRenderingContext2D, a: Actor, ox: number, oy: number): void {
-    const p = this.toScreen(a.x, a.y, this.camX, this.camY);
-    const x = p.x + ox;
-    const y = p.y + oy;
-    ctx.save();
-    ctx.translate(x, y);
-    ctx.scale(1.25, 1.25);
-    ctx.translate(-x, -y);
-    ctx.fillStyle = "rgba(0,0,0,0.35)";
-    ctx.beginPath();
-    ctx.ellipse(x, y + 8, 12, 5, 0, 0, Math.PI * 2);
-    ctx.fill();
-    if (a.down) ctx.globalAlpha = 0.4;
-    if (a.kind === "trooper") this.drawTrooper(ctx, x, y, a.facing);
-    else if (a.kind === "officer") this.drawOfficer(ctx, x, y);
-    else if (a.kind === "vader") this.drawVader(ctx, x, y, a);
-    else if (a.kind === "leia") this.drawHero(ctx, x, y, "leia", a);
-    else this.drawHero(ctx, x, y, a.charId!, a);
-    ctx.globalAlpha = 1;
-    if (a.deflect > 0) {
-      ctx.strokeStyle = "rgba(180,230,255,0.8)";
-      ctx.beginPath();
-      ctx.arc(x, y - 8, 18, 0, Math.PI * 2);
-      ctx.stroke();
-    }
-    if (a.team === "empire" || a.kind === "hero") {
-      ctx.fillStyle = "#1a2030";
-      ctx.fillRect(x - 12, y - 28, 24, 3);
-      ctx.fillStyle = a.team === "empire" ? "#ff5a5a" : "#5dffb0";
-      ctx.fillRect(x - 12, y - 28, 24 * (a.hp / a.maxHp), 3);
-    }
-    ctx.restore();
-  }
-
-  private drawHero(ctx: CanvasRenderingContext2D, x: number, y: number, id: CharacterId, a: Actor): void {
-    const def = CHARACTERS[id];
-    if (id === "r2") {
-      ctx.fillStyle = "#dfe7f2";
-      ctx.fillRect(x - 8, y - 16, 16, 18);
-      ctx.fillStyle = "#3a6ea5";
-      ctx.beginPath();
-      ctx.arc(x, y - 16, 8, Math.PI, 0);
-      ctx.fill();
-      ctx.fillStyle = "#3ec6ff";
-      ctx.fillRect(x - 3, y - 18, 6, 3);
-      return;
-    }
-    if (id === "c3po") {
-      ctx.fillStyle = "#e0b84a";
-      ctx.fillRect(x - 7, y - 18, 14, 20);
-      ctx.beginPath();
-      ctx.arc(x, y - 20, 6, 0, Math.PI * 2);
-      ctx.fill();
-      return;
-    }
-    ctx.fillStyle = def.color;
-    ctx.fillRect(x - 7, y - 16, 14, 18);
-    ctx.fillStyle = id === "leia" ? "#f2f0ea" : id === "chewie" ? "#6b4224" : "#e6c8a0";
-    ctx.beginPath();
-    ctx.arc(x, y - 20, id === "chewie" ? 8 : 6, 0, Math.PI * 2);
-    ctx.fill();
-    if (id === "leia") {
-      ctx.fillStyle = "#5a3b28";
-      ctx.beginPath();
-      ctx.arc(x - 6, y - 20, 3, 0, Math.PI * 2);
-      ctx.arc(x + 6, y - 20, 3, 0, Math.PI * 2);
-      ctx.fill();
-    }
-    if (def.weapon === "saber") {
-      ctx.strokeStyle = def.saberColor ?? "#6ec8ff";
-      ctx.shadowColor = def.saberColor ?? "#6ec8ff";
-      ctx.shadowBlur = 12;
-      ctx.lineWidth = 3;
-      ctx.beginPath();
-      ctx.moveTo(x, y - 8);
-      ctx.lineTo(x + Math.cos(a.facing) * 20, y - 8 + Math.sin(a.facing) * 12);
-      ctx.stroke();
-      ctx.shadowBlur = 0;
-    } else if (id !== "chewie") {
-      ctx.fillStyle = "#222";
-      ctx.fillRect(x + Math.cos(a.facing) * 8, y - 8, 10, 3);
-    } else {
-      ctx.fillStyle = "#c9843a";
-      ctx.fillRect(x + 6, y - 10, 12, 4);
-    }
-  }
-
-  private drawTrooper(ctx: CanvasRenderingContext2D, x: number, y: number, facing: number): void {
-    ctx.fillStyle = "#e8edf5";
-    ctx.fillRect(x - 7, y - 16, 14, 18);
-    ctx.fillStyle = "#f4f7fb";
-    ctx.beginPath();
-    ctx.arc(x, y - 20, 6, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.fillStyle = "#111";
-    ctx.fillRect(x - 4, y - 21, 8, 2);
-    ctx.fillStyle = "#222";
-    ctx.fillRect(x + Math.cos(facing) * 8, y - 8, 9, 3);
-  }
-
-  private drawOfficer(ctx: CanvasRenderingContext2D, x: number, y: number): void {
-    ctx.fillStyle = "#4b5568";
-    ctx.fillRect(x - 7, y - 16, 14, 18);
-    ctx.fillStyle = "#d7b08a";
-    ctx.beginPath();
-    ctx.arc(x, y - 20, 6, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.fillStyle = "#2b3344";
-    ctx.fillRect(x - 6, y - 26, 12, 4);
-  }
-
-  private drawVader(ctx: CanvasRenderingContext2D, x: number, y: number, a: Actor): void {
-    ctx.fillStyle = "#111318";
-    ctx.fillRect(x - 9, y - 20, 18, 24);
-    ctx.fillStyle = "#0b0d12";
-    ctx.beginPath();
-    ctx.arc(x, y - 24, 8, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.fillStyle = "#222";
-    ctx.fillRect(x - 6, y - 24, 12, 4);
-    ctx.strokeStyle = "#ff3b4a";
-    ctx.shadowColor = "#ff3b4a";
-    ctx.shadowBlur = 14;
-    ctx.lineWidth = 3;
-    ctx.beginPath();
-    ctx.moveTo(x, y - 8);
-    ctx.lineTo(x + Math.cos(a.facing) * 22, y - 8 + Math.sin(a.facing) * 12);
-    ctx.stroke();
-    ctx.shadowBlur = 0;
-  }
-
-  private drawFx(ctx: CanvasRenderingContext2D, f: Fx, ox: number, oy: number): void {
-    const p = this.toScreen(f.x, f.y, this.camX, this.camY);
-    const t = f.life / f.max;
-    if (f.kind === "beam" && f.tx !== undefined && f.ty !== undefined) {
-      const q = this.toScreen(f.tx, f.ty, this.camX, this.camY);
-      ctx.strokeStyle = f.color;
-      ctx.shadowColor = f.color;
-      ctx.shadowBlur = 12;
-      ctx.lineWidth = 3;
-      ctx.beginPath();
-      ctx.moveTo(p.x + ox, p.y + oy - 8);
-      ctx.lineTo(q.x + ox, q.y + oy - 8);
-      ctx.stroke();
-      ctx.shadowBlur = 0;
-      return;
-    }
-    ctx.globalAlpha = t;
-    ctx.strokeStyle = f.color;
-    ctx.fillStyle = f.color;
-    if (f.kind === "ring" || f.kind === "boom") {
-      ctx.beginPath();
-      ctx.arc(p.x + ox, p.y + oy, (1 - t) * 28 + 6, 0, Math.PI * 2);
-      ctx.stroke();
-    } else {
-      for (let i = 0; i < 6; i++) {
-        const ang = (i / 6) * Math.PI * 2;
-        ctx.fillRect(p.x + ox + Math.cos(ang) * (1 - t) * 16, p.y + oy + Math.sin(ang) * (1 - t) * 10, 2, 2);
-      }
-    }
-    ctx.globalAlpha = 1;
   }
 
   snapshot(): unknown {

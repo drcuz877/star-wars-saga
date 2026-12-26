@@ -300,13 +300,13 @@ function loop(now: number): void {
     trench.update(dt, sample);
     trenchView.sync(trench, dt);
     gl.render(trenchView.scene, trenchView.camera);
-    trenchView.drawRadar(trench);
     hudAcc += dt;
     if (hudAcc > 0.1) {
       hudAcc = 0;
       ui.innerHTML = renderTrenchHud(trench.hud(), save.muted);
       input.bindTouchUi(ui);
     }
+    trenchView.drawRadar(trench);
     if (trench.won) finishAct(true);
     if (trench.lost) finishAct(false);
   } else {
