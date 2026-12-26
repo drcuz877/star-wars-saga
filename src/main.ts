@@ -302,9 +302,15 @@ function startAct(next: 1 | 2 | 3): void {
 function finishAct(won: boolean): void {
   audio.stopHum();
   if (!won) {
-    resultTitle = "MISSION FAILED";
-    resultBody = "The squad was overwhelmed. Retry the act or return to the saga hub.";
-    resultNext = "RETRY ACT";
+    if (act === 3) {
+      resultTitle = "TRENCH RUN FAILED";
+      resultBody = trench?.failReason || trench?.message || "The trench run failed.";
+      resultNext = "Retry Trench Run";
+    } else {
+      resultTitle = "MISSION FAILED";
+      resultBody = "The squad was overwhelmed. Retry the act or return to the saga hub.";
+      resultNext = "RETRY ACT";
+    }
     resultAction = "retry";
     show("result");
     return;

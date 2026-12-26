@@ -291,18 +291,19 @@ export function renderTrenchHud(hud: TrenchHud, muted: boolean): string {
       <div class="tl">MISSION: TRENCH RUN<br/>TARGET: DEATH STAR</div>
       <div class="diff-badge trench-diff">${escapeHtml(hud.difficulty)}</div>
       <div class="objective-banner">${escapeHtml(hud.objectiveLine)}</div>
+      <div class="distance-meter">${escapeHtml(hud.distanceMeter)}</div>
       <div class="tc"><div class="compass"><i style="left:${50 + hud.heading}%"></i></div></div>
       <div class="tr">SCORE ${hud.score.toString().padStart(6, "0")}<br/>TIME ${mm}:${ss}</div>
       <div class="ml">SHIELD ${Math.round(hud.shield)}%<div class="shields">${shields}</div></div>
       <div class="radar" data-radar></div>
-      <div class="reticle ${hud.locked ? "lock" : ""}"></div>
-      <div class="mr">PROTON TORPEDO<br/>${String(hud.torpedoes).padStart(2, "0")}/06<div class="torp-icon"></div></div>
+      <div class="reticle ${hud.locked ? "lock" : ""}"><span class="reticle-label">${escapeHtml(hud.reticleLabel)}</span></div>
+      <div class="mr ${hud.torpedoReady ? "torp-ready" : ""}">PROTON TORPEDO<br/>${String(hud.torpedoes).padStart(2, "0")}/06<div class="torp-icon"></div></div>
       <div class="bc">SPEED<div class="speedbar">${speed}</div></div>
-      <div class="br">TARGETING COMPUTER ${hud.locked ? "LOCKED" : "STANDBY"}<br/>DISTANCE ${Math.round(hud.distance)}m</div>
+      <div class="br">TARGETING COMPUTER ${hud.locked ? "LOCKED" : "STANDBY"}<br/>${escapeHtml(hud.distanceMeter)}</div>
       <div class="stick" data-stick><div class="knob" data-knob></div></div>
       <div class="touch-actions">
         <button class="touch-btn" data-fire>FIRE</button>
-        <button class="touch-btn" data-torpedo>TORPEDO</button>
+        <button class="touch-btn ${hud.torpedoReady ? "torp-ready" : ""}" data-torpedo>TORPEDO</button>
       </div>
       ${hud.message ? `<div class="overlay-msg">${escapeHtml(hud.message)}</div>` : ""}
     </div>`;
@@ -368,8 +369,14 @@ export function patchTrenchHud(root: HTMLElement, hud: TrenchHud, muted: boolean
     const pips = Array.from({ length: 8 }, (_, i) => `<b class="${hud.speed > i * 8 ? "on" : ""}"></b>`).join("");
     speed.innerHTML = `SPEED<div class="speedbar">${pips}</div>`;
   }
+  const meter = host.querySelector(".distance-meter");
+  if (meter) meter.textContent = hud.distanceMeter;
   const distEl = host.querySelector(".br");
-  if (distEl) distEl.innerHTML = `TARGETING COMPUTER ${hud.locked ? "LOCKED" : "STANDBY"}<br/>DISTANCE ${Math.round(hud.distance)}m`;
+  if (distEl) distEl.innerHTML = `TARGETING COMPUTER ${hud.locked ? "LOCKED" : "STANDBY"}<br/>${escapeHtml(hud.distanceMeter)}`;
+  const reticleLabel = host.querySelector(".reticle-label");
+  if (reticleLabel) reticleLabel.textContent = hud.reticleLabel;
+  host.querySelector(".mr")?.classList.toggle("torp-ready", hud.torpedoReady);
+  host.querySelector("[data-torpedo]")?.classList.toggle("torp-ready", hud.torpedoReady);
   const compass = host.querySelector<HTMLElement>(".compass i");
   if (compass) compass.style.left = `${50 + hud.heading}%`;
   host.querySelector(".reticle")?.classList.toggle("lock", hud.locked);

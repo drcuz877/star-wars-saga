@@ -66,11 +66,12 @@ export interface Fx {
   y: number;
   life: number;
   max: number;
-  kind: "spark" | "boom" | "ring" | "beam" | "smoke" | "text";
+  kind: "spark" | "boom" | "ring" | "beam" | "smoke" | "text" | "slash";
   color: string;
   text?: string;
   tx?: number;
   ty?: number;
+  facing?: number;
 }
 
 export interface Terminal {
@@ -310,6 +311,7 @@ export class GroundMission {
     });
     next.controlled = true;
     this.active = i;
+    next.attackCd = Math.min(next.attackCd, 0.05);
     if (CHARACTERS[next.charId!].weapon === "saber") audio.startHum();
     else audio.stopHum();
   }
@@ -611,7 +613,7 @@ export class GroundMission {
 
     if (enemy && dist(a.x, a.y, enemy.x, enemy.y) < 9.5) {
       a.facing = Math.atan2(enemy.y - a.y, enemy.x - a.x);
-      if (a.attackCd <= 0 && role !== "droid") this.basicAttack(a, null, 0, 0);
+      if (a.attackCd <= 0) this.basicAttack(a, null, 0, 0);
       if (role !== "droid" && a.cd[2]! <= 0 && Math.random() < 0.01) this.cast(a, 2);
     }
   }
@@ -674,6 +676,7 @@ export class GroundMission {
     const assist = this.lockedEnemy();
     if (!def || def.weapon === "saber") {
       this.melee(a, 18, 1.7);
+      this.slashArc(a);
       a.attackCd = 0.38;
       audio.saber();
     } else if (def.weapon === "bowcaster") {
@@ -683,8 +686,14 @@ export class GroundMission {
       a.attackCd = 0.48;
       audio.bowcaster();
     } else if (def.weapon === "droid") {
-      this.cast(a, 0);
-      a.attackCd = 0.3;
+      const sliced = this.trySlice(a);
+      if (!sliced) {
+        const tx = assist ? assist.x : a.x + Math.cos(a.facing) * 7.5;
+        const ty = assist ? assist.y : a.y + Math.sin(a.facing) * 7.5;
+        this.fire(a, tx, ty, a.charId === "r2" ? 11 : 8, "#7ee7ff", false);
+        audio.blaster();
+      }
+      a.attackCd = 0.28;
     } else {
       const tx = assist ? assist.x : a.x + Math.cos(a.facing) * 8;
       const ty = assist ? assist.y : a.y + Math.sin(a.facing) * 8;
@@ -703,6 +712,7 @@ export class GroundMission {
     const id = ab.id;
     if (id === "saber") {
       this.melee(a, 22, 1.5);
+      this.slashArc(a);
       audio.saber();
     } else if (id === "push") {
       this.forcePush(a, 4.2, 14);
@@ -785,23 +795,8 @@ export class GroundMission {
       }
       audio.ui();
     } else if (id === "slice" || id === "override") {
-      const term = this.terminals.find((t) => !t.done && dist(a.x, a.y, t.x + 0.5, t.y + 0.5) < (id === "override" ? 3.4 : 2.3));
-      if (term) {
-        term.progress += id === "slice" ? 18 : 12;
-        this.fx.push({
-          x: a.x,
-          y: a.y,
-          tx: term.x + 0.5,
-          ty: term.y + 0.5,
-          life: 0.18,
-          max: 0.18,
-          kind: "beam",
-          color: "#3ec6ff",
-        });
-        audio.slice();
-        if (a.charId === "r2") audio.r2();
-      } else {
-        a.cd[index] = 0.15;
+      if (!this.applySlice(a, id === "override" ? 3.4 : 2.3, id === "slice" ? 18 : 12)) {
+        a.cd[index] = 0.12;
       }
     } else if (id === "smoke") {
       this.smoke.push({ x: a.x, y: a.y, t: 4.5 });
@@ -813,6 +808,59 @@ export class GroundMission {
       for (const h of this.actors) if (h.kind === "hero") h.shield = Math.max(h.shield, 36);
       audio.ui();
     }
+  }
+
+  private nearbyOpenTerminal(a: Actor, range: number): Terminal | undefined {
+    return this.terminals.find((t) => !t.done && dist(a.x, a.y, t.x + 0.5, t.y + 0.5) < range);
+  }
+
+  private applySlice(a: Actor, range: number, amount: number): boolean {
+    const term = this.nearbyOpenTerminal(a, range);
+    if (!term) return false;
+    term.progress += amount;
+    this.fx.push({
+      x: a.x,
+      y: a.y,
+      tx: term.x + 0.5,
+      ty: term.y + 0.5,
+      life: 0.18,
+      max: 0.18,
+      kind: "beam",
+      color: "#3ec6ff",
+    });
+    audio.slice();
+    if (a.charId === "r2") audio.r2();
+    if (term.progress >= 100) {
+      term.done = true;
+      term.progress = 100;
+      a.cd[0] = 0;
+      a.attackCd = 0;
+      this.message = `${term.label} SLICED`;
+    }
+    return true;
+  }
+
+  private trySlice(a: Actor): boolean {
+    if (!a.charId) return false;
+    const range = a.charId === "c3po" ? 3.4 : 2.3;
+    if (!this.nearbyOpenTerminal(a, range)) return false;
+    if (a.cd[0]! > 0) return true;
+    a.cd[0] = CHARACTERS[a.charId].abilities[0].cooldown;
+    this.applySlice(a, range, a.charId === "r2" ? 18 : 12);
+    return true;
+  }
+
+  private slashArc(a: Actor): void {
+    const color = a.charId ? CHARACTERS[a.charId].saberColor ?? "#7ad0ff" : "#7ad0ff";
+    this.fx.push({
+      x: a.x,
+      y: a.y,
+      life: 0.24,
+      max: 0.24,
+      kind: "slash",
+      color,
+      facing: a.facing,
+    });
   }
 
   private melee(a: Actor, dmg: number, range: number): void {

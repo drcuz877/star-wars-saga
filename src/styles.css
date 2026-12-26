@@ -225,7 +225,24 @@ button:hover:not(:disabled) { filter: brightness(1.08); }
   position: absolute; left: 50%; top: 46%; width: 54px; height: 54px; transform: translate(-50%, -50%);
   border: 1px solid rgba(255,191,74,0.85); border-radius: 50%;
 }
-.reticle.lock { border-color: #ff5a4a; box-shadow: 0 0 16px rgba(255,90,74,0.6); }
+.reticle.lock {
+  border-color: #5dff8a; box-shadow: 0 0 18px rgba(93,255,138,0.75);
+  animation: lock-pulse 0.7s ease-in-out infinite;
+}
+.reticle.lock::before, .reticle.lock::after { background: #5dff8a; }
+.reticle-label {
+  position: absolute; left: 50%; top: calc(100% + 8px); transform: translateX(-50%);
+  white-space: nowrap; font-size: 11px; letter-spacing: 0.12em; color: #ffe08a;
+}
+.reticle.lock .reticle-label { color: #5dff8a; }
+.distance-meter {
+  position: absolute; left: 50%; top: max(86px, calc(env(safe-area-inset-top) + 78px));
+  transform: translateX(-50%); font-size: 12px; letter-spacing: 0.08em;
+  color: #ffe08a; background: rgba(18, 10, 0, 0.62); border: 1px solid rgba(255,191,74,0.4);
+  border-radius: 8px; padding: 3px 8px; pointer-events: none;
+}
+.torp-ready { color: #5dff8a !important; border-color: #5dff8a !important; box-shadow: 0 0 14px rgba(93,255,138,0.45); }
+@keyframes lock-pulse { 50% { transform: translate(-50%, -50%) scale(1.08); } }
 .reticle::before, .reticle::after { content: ""; position: absolute; background: currentColor; }
 .reticle::before { left: 50%; top: -8px; bottom: -8px; width: 1px; }
 .reticle::after { top: 50%; left: -8px; right: -8px; height: 1px; }

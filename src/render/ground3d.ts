@@ -34,6 +34,8 @@ export class GroundRenderer {
   private sun: THREE.DirectionalLight | null = null;
   private placard: THREE.Mesh | null = null;
   private wallSigns: THREE.Mesh[] = [];
+  private walls: { mesh: THREE.Mesh; x: number; y: number; cutaway: boolean }[] = [];
+  private strips: { mesh: THREE.Mesh; x: number; y: number }[] = [];
   private waypoint: THREE.Group | null = null;
   private lockRing: THREE.Mesh | null = null;
   private highlightRing: THREE.Mesh | null = null;
@@ -119,18 +121,22 @@ export class GroundRenderer {
     }
     const hero = game.actors.find((a) => a.id === `p${game.active}`) ?? game.actors[0];
     if (hero) {
-      const target = new THREE.Vector3(hero.x, 0.55, hero.y);
-      if (this.focus.lengthSq() < 0.001) this.focus.copy(target);
-      else this.focus.lerp(target, Math.min(1, dt * 7));
+      const hx = Math.max(1.2, Math.min(game.w - 1.2, hero.x));
+      const hy = Math.max(1.2, Math.min(game.h - 1.2, hero.y));
+      const target = new THREE.Vector3(hx, 0.7, hy);
+      if (this.focus.lengthSq() < 0.001 || this.focus.distanceTo(target) > 3.2) this.focus.copy(target);
+      else this.focus.lerp(target, Math.min(1, dt * 14));
     }
     const portrait = this.camera.aspect < 0.85;
     const compact = Math.min(this.viewW, this.viewH) <= 500 || this.viewW <= 900;
-    const dist = portrait ? 10.6 : compact ? 8.8 : 5.6;
-    const height = portrait ? 8.3 : compact ? 7.7 : 7.4;
-    const cam = new THREE.Vector3(this.focus.x + dist, height, this.focus.z + dist * 0.96);
+    const nearSouth = hero ? hero.y > (game.h - 4.2) : false;
+    const dist = (portrait ? 11.4 : compact ? 9.4 : 6.6) + (nearSouth ? 1.4 : 0);
+    const height = (portrait ? 9.8 : compact ? 8.8 : 8.4) + (nearSouth ? 1.6 : 0);
+    const cam = new THREE.Vector3(this.focus.x + dist, height, this.focus.z + dist * 0.92);
     this.camera.position.copy(cam);
-    this.camera.lookAt(this.focus.x - 0.15, 1.15, this.focus.z - 0.25);
+    this.camera.lookAt(this.focus.x, 1.05, this.focus.z);
     this.camera.updateMatrixWorld();
+    this.fadeOccludingWalls(hero);
     this.syncGuides(game);
     if (this.placard) {
       const portrait = this.camera.aspect < 0.85;
@@ -251,35 +257,29 @@ export class GroundRenderer {
     this.root.add(hemi, sun, sun.target);
 
     const floorGeo = new THREE.BoxGeometry(1, 0.12, 1);
-    const wallGeo = new THREE.BoxGeometry(1, game.act === 2 ? 3.6 : 8.8, 1);
+    const wallH = game.act === 2 ? 3.2 : 4.4;
+    const cutawayH = 1.15;
     const crateGeo = new THREE.BoxGeometry(0.78, 0.7, 0.78);
-    const stripH = game.act === 2 ? 2.7 : 5.6;
+    const stripH = game.act === 2 ? 2.4 : 3.2;
     const stripGeoX = new THREE.BoxGeometry(0.08, stripH, 0.62);
     const stripGeoZ = new THREE.BoxGeometry(0.62, stripH, 0.08);
     const stripMat = new THREE.MeshStandardMaterial({ color: "#d5e8ff", emissive: "#b9d7ff", emissiveIntensity: 0.85 });
     let floors = 0;
-    let walls = 0;
     let grates = 0;
     for (let y = 0; y < game.h; y++) {
       for (let x = 0; x < game.w; x++) {
         const t = game.map[y]![x]!;
-        if (t === 1) walls++;
-        else if (t === 5) grates++;
-        else floors++;
+        if (t === 5) grates++;
+        else if (t !== 1) floors++;
       }
     }
     const floorMesh = new THREE.InstancedMesh(floorGeo, floorMat, Math.max(1, floors));
     const grateMesh = new THREE.InstancedMesh(floorGeo, grateMat, Math.max(1, grates));
-    const wallMesh = new THREE.InstancedMesh(wallGeo, wallMat, Math.max(1, walls));
     floorMesh.receiveShadow = true;
     grateMesh.receiveShadow = true;
-    wallMesh.castShadow = true;
-    wallMesh.receiveShadow = true;
     const dummy = new THREE.Object3D();
     let fi = 0;
     let gi = 0;
-    let wi = 0;
-    const wallH = game.act === 2 ? 3.6 : 8.8;
     for (let y = 0; y < game.h; y++) {
       for (let x = 0; x < game.w; x++) {
         const t = game.map[y]![x]!;
@@ -288,9 +288,17 @@ export class GroundRenderer {
         dummy.scale.set(1, 1, 1);
         dummy.updateMatrix();
         if (t === 1) {
-          dummy.position.y = wallH / 2;
-          dummy.updateMatrix();
-          wallMesh.setMatrixAt(wi++, dummy.matrix);
+          const cutaway = y >= game.h - 2 || x >= game.w - 2;
+          const h = cutaway ? cutawayH : wallH;
+          const wall = new THREE.Mesh(
+            new THREE.BoxGeometry(1, h, 1),
+            wallMat.clone(),
+          );
+          wall.position.set(x + 0.5, h / 2, y + 0.5);
+          wall.castShadow = !cutaway;
+          wall.receiveShadow = true;
+          this.root.add(wall);
+          this.walls.push({ mesh: wall, x, y, cutaway });
           const dirs: [number, number][] = [
             [1, 0],
             [-1, 0],
@@ -305,9 +313,10 @@ export class GroundRenderer {
             if ((x + y) % 2 !== 0) continue;
             if (game.act === 2 && y <= 1 && x >= 2 && x <= 8) continue;
             if (game.act === 1 && x === 0 && y >= 16 && y <= 20) continue;
-            const strip = new THREE.Mesh(dx !== 0 ? stripGeoX : stripGeoZ, stripMat);
+            const strip = new THREE.Mesh(dx !== 0 ? stripGeoX : stripGeoZ, stripMat.clone());
             strip.position.set(x + 0.5 + dx * 0.54, stripH * 0.52, y + 0.5 + dy * 0.54);
             this.root.add(strip);
+            this.strips.push({ mesh: strip, x: strip.position.x, y: strip.position.z });
           }
         } else if (t === 5) {
           grateMesh.setMatrixAt(gi++, dummy.matrix);
@@ -387,8 +396,7 @@ export class GroundRenderer {
     }
     floorMesh.count = fi;
     grateMesh.count = gi;
-    wallMesh.count = wi;
-    this.root.add(floorMesh, grateMesh, wallMesh);
+    this.root.add(floorMesh, grateMesh);
 
     const under = new THREE.Mesh(new THREE.PlaneGeometry(game.w + 28, game.h + 28), floorMat);
     under.rotation.x = -Math.PI / 2;
@@ -500,13 +508,14 @@ export class GroundRenderer {
     const flip = faceLeft ? -1 : 1;
     live.rig.sprite.scale.set(live.rig.height * flip, live.rig.height, 1);
     const bob = moving ? Math.sin(time * 10) * 0.06 : Math.sin(time * 2) * 0.02;
-    if (actor.attackCd > 0.18) live.swing = 0.22;
+    if (actor.attackCd > 0.16) live.swing = 0.26;
     live.swing = Math.max(0, live.swing - dt);
-    const lunge = live.swing > 0 ? 0.16 : 0;
-    live.rig.sprite.position.set(Math.cos(actor.facing) * lunge, 0.02 + bob, Math.sin(actor.facing) * lunge);
-    live.rig.sprite.material.rotation = moving ? Math.sin(time * 10) * 0.06 * flip : 0;
+    const swingT = live.swing > 0 ? live.swing / 0.26 : 0;
+    const lunge = swingT * 0.34;
+    live.rig.sprite.position.set(Math.cos(actor.facing) * lunge, 0.02 + bob + swingT * 0.08, Math.sin(actor.facing) * lunge);
+    live.rig.sprite.material.rotation = live.swing > 0 ? (0.55 - swingT) * 0.7 * flip : moving ? Math.sin(time * 10) * 0.06 * flip : 0;
     const mat = live.rig.sprite.material;
-    mat.color.set(live.swing > 0 ? "#fff4c8" : "#ffffff");
+    mat.color.set(live.swing > 0 ? "#d9f6ff" : "#ffffff");
     mat.opacity = actor.down ? 0.35 : 1;
     live.rig.shadow.scale.setScalar(actor.down ? 0.7 : 1);
     live.down = actor.down;
@@ -574,6 +583,29 @@ export class GroundRenderer {
 
   private makeFx(f: Fx): THREE.Object3D {
     const t = f.life / f.max;
+    if (f.kind === "slash") {
+      const arc = new THREE.Mesh(
+        new THREE.TorusGeometry(1.22, 0.075, 8, 22, Math.PI * 1.05),
+        new THREE.MeshBasicMaterial({ color: f.color, transparent: true, opacity: 0.35 + t * 0.65, toneMapped: false }),
+      );
+      arc.rotation.x = Math.PI / 2;
+      arc.rotation.z = (f.facing ?? 0) - 0.7 + (1 - t) * 1.35;
+      arc.position.set(f.x, 1.05, f.y);
+      this.root.add(arc);
+      const glow = new THREE.Mesh(
+        new THREE.TorusGeometry(1.22, 0.16, 6, 18, Math.PI * 1.05),
+        new THREE.MeshBasicMaterial({ color: "#e8fbff", transparent: true, opacity: t * 0.35, toneMapped: false }),
+      );
+      glow.rotation.copy(arc.rotation);
+      glow.position.copy(arc.position);
+      this.root.add(glow);
+      const group = new THREE.Group();
+      group.add(arc, glow);
+      this.root.remove(arc);
+      this.root.remove(glow);
+      this.root.add(group);
+      return group;
+    }
     if (f.kind === "beam" && f.tx !== undefined && f.ty !== undefined) {
       const start = new THREE.Vector3(f.x, 0.85, f.y);
       const end = new THREE.Vector3(f.tx, 0.95, f.ty);
@@ -683,6 +715,72 @@ export class GroundRenderer {
     }
   }
 
+  heroView(game: GroundMission, viewW: number, viewH: number): { x: number; y: number; visible: boolean; onScreen: boolean } {
+    const hero = game.actors.find((a) => a.id === `p${game.active}`) ?? game.actors[0];
+    if (!hero) return { x: 0, y: 0, visible: false, onScreen: false };
+    const p = this.project(hero.x, 1.2, hero.y, viewW, viewH);
+    const margin = 18;
+    return {
+      ...p,
+      onScreen: p.visible && p.x > margin && p.y > margin && p.x < viewW - margin && p.y < viewH - margin,
+    };
+  }
+
+  private fadeOccludingWalls(hero: Actor | undefined): void {
+    if (!hero) return;
+    const cam = this.camera.position;
+    const hx = hero.x;
+    const hz = hero.y;
+    const camHero = Math.hypot(cam.x - hx, cam.z - hz) || 1;
+    const heroScreen = this.project(hx, 1.1, hz, this.viewW, this.viewH);
+    for (const wall of this.walls) {
+      const wx = wall.x + 0.5;
+      const wz = wall.y + 0.5;
+      const camWall = Math.hypot(cam.x - wx, cam.z - wz);
+      const heroWall = Math.hypot(hx - wx, hz - wz);
+      const vx = hx - cam.x;
+      const vz = hz - cam.z;
+      const t = ((wx - cam.x) * vx + (wz - cam.z) * vz) / (camHero * camHero);
+      const px = cam.x + vx * t;
+      const pz = cam.z + vz * t;
+      const lateral = Math.hypot(wx - px, wz - pz);
+      const wallScreen = this.project(wx, 1.1, wz, this.viewW, this.viewH);
+      const screenDist = Math.hypot(wallScreen.x - heroScreen.x, wallScreen.y - heroScreen.y);
+      const southOfHero = wz > hz - 0.35;
+      const nearForeground = camWall + 0.15 < camHero && heroWall < 3.2;
+      const screenBlock = camWall < camHero && screenDist < 78;
+      const occluding = nearForeground || screenBlock || (t > 0.02 && t < 0.98 && lateral < 2.8 && camWall <= camHero + 0.8) || (southOfHero && heroWall < 5.5);
+      const mat = wall.mesh.material as THREE.MeshStandardMaterial;
+      if (occluding) {
+        mat.transparent = true;
+        mat.opacity = 0.08;
+        mat.depthWrite = false;
+        wall.mesh.visible = screenDist >= 42;
+      } else if (wall.cutaway) {
+        wall.mesh.visible = true;
+        mat.transparent = true;
+        mat.opacity = 0.55;
+        mat.depthWrite = true;
+      } else {
+        wall.mesh.visible = true;
+        mat.transparent = false;
+        mat.opacity = 1;
+        mat.depthWrite = true;
+      }
+    }
+    for (const strip of this.strips) {
+      const camStrip = Math.hypot(cam.x - strip.x, cam.z - strip.y);
+      const heroStrip = Math.hypot(hx - strip.x, hz - strip.y);
+      const stripScreen = this.project(strip.x, 1.1, strip.y, this.viewW, this.viewH);
+      const screenDist = Math.hypot(stripScreen.x - heroScreen.x, stripScreen.y - heroScreen.y);
+      const block = (camStrip < camHero && screenDist < 86) || heroStrip < 2.6;
+      const mat = strip.mesh.material as THREE.MeshStandardMaterial;
+      strip.mesh.visible = !block;
+      mat.transparent = block;
+      mat.opacity = block ? 0.05 : 1;
+    }
+  }
+
   private clearRoot(): void {
     for (const live of this.actors.values()) disposeObject(live.rig.root);
     this.actors.clear();
@@ -694,6 +792,8 @@ export class GroundRenderer {
     this.sun = null;
     this.placard = null;
     this.wallSigns = [];
+    this.walls = [];
+    this.strips = [];
     this.waypoint = null;
     this.lockRing = null;
     this.highlightRing = null;

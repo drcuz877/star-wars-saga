@@ -18,6 +18,10 @@ export interface TrenchHud {
   message: string;
   objectiveLine: string;
   difficulty: string;
+  reticleLabel: string;
+  torpedoReady: boolean;
+  failReason: string;
+  distanceMeter: string;
 }
 
 interface Bolt {
@@ -67,7 +71,9 @@ export class TrenchRun {
   won = false;
   lost = false;
   message = "";
+  failReason = "";
   locked = false;
+  graceT = 3.8;
   bolts: Bolt[] = [];
   foes: Foe[] = [];
   sparks: Spark[] = [];
@@ -78,23 +84,22 @@ export class TrenchRun {
   constructor(wingmanCount = 0, difficulty: Difficulty = "knight") {
     this.difficulty = difficulty;
     this.tune = tuneFor(difficulty);
-    for (let i = 0; i < 8; i++) this.spawnTurret();
-    for (let i = 0; i < 3; i++) this.spawnTie(false);
+    for (let i = 0; i < 6; i++) this.spawnTurret(true);
     for (let i = 0; i < wingmanCount; i++) this.wingmen.push({ x: (i - 0.5) * 1.4, y: 0.4 });
   }
 
-  private spawnTurret(): void {
+  private spawnTurret(opening = false): void {
     const side = Math.random() < 0.5 ? -1 : 1;
     const hp = Math.round(18 * this.tune.trenchHp);
     this.foes.push({
       id: `turret-${Math.random().toString(36).slice(2, 8)}`,
       x: side * 3.4,
       y: rand(-0.4, 1.1),
-      z: rand(40, 160),
+      z: opening ? rand(78, 168) : rand(96, 176),
       hp,
       maxHp: hp,
       kind: "turret",
-      cd: rand(0.4, 1.4) * this.tune.trenchFireRate,
+      cd: rand(1.1, 2.2) * this.tune.trenchFireRate,
     });
   }
 
@@ -103,14 +108,29 @@ export class TrenchRun {
     this.foes.push({
       id: `${vader ? "vader" : "tie"}-${Math.random().toString(36).slice(2, 8)}`,
       x: rand(-2.2, 2.2),
-      y: rand(-1.4, 0.6),
-      z: rand(48, 120),
+      y: rand(-1.2, 0.7),
+      z: rand(128, 176),
       hp,
       maxHp: hp,
       kind: vader ? "vader" : "tie",
-      cd: rand(0.3, 1) * this.tune.trenchFireRate,
+      cd: rand(0.8, 1.5) * this.tune.trenchFireRate,
     });
     audio.tie();
+  }
+
+  private launchTorpedo(): void {
+    if (this.torpedoes <= 0) {
+      this.message = "NO TORPEDOES LEFT";
+      return;
+    }
+    if (!this.locked) {
+      this.message = "TARGETING COMPUTER NOT LOCKED";
+      return;
+    }
+    this.torpedoes -= 1;
+    this.bolts.push({ x: this.x, y: this.y, z: 4, vz: 70, team: "rebel", torpedo: true });
+    this.torpCd = 0.6;
+    audio.torpedo();
   }
 
   update(dt: number, input: InputState): void {
@@ -119,10 +139,11 @@ export class TrenchRun {
     this.fireCd = Math.max(0, this.fireCd - dt);
     this.torpCd = Math.max(0, this.torpCd - dt);
     this.spawnT -= dt;
+    this.graceT = Math.max(0, this.graceT - dt);
     this.message = "";
 
     this.vx += input.moveX * 18 * dt;
-    this.vy += input.moveY * 14 * dt;
+    this.vy += -input.moveY * 14 * dt;
     this.vx *= 0.9;
     this.vy *= 0.9;
     this.x = clamp(this.x + this.vx * dt * 8, -2.6, 2.6);
@@ -132,22 +153,17 @@ export class TrenchRun {
     this.distance = Math.max(0, this.distance - this.speed * dt * 18);
     this.locked = this.distance < 2200 && Math.abs(this.x) < 0.85 && Math.abs(this.y) < 0.7;
 
-    if (input.firing && this.fireCd <= 0) {
-      this.bolts.push({ x: this.x - 0.35, y: this.y + 0.1, z: 4, vz: 90, team: "rebel" });
-      this.bolts.push({ x: this.x + 0.35, y: this.y + 0.1, z: 4, vz: 90, team: "rebel" });
+    if (input.firing && this.locked && this.torpCd <= 0) {
+      this.launchTorpedo();
+    } else if (input.firing && this.fireCd <= 0) {
+      this.bolts.push({ x: this.x - 0.42, y: this.y + 0.12, z: 3.4, vz: 96, team: "rebel" });
+      this.bolts.push({ x: this.x + 0.42, y: this.y + 0.12, z: 3.4, vz: 96, team: "rebel" });
+      this.bolts.push({ x: this.x - 0.28, y: this.y - 0.08, z: 3.2, vz: 96, team: "rebel" });
+      this.bolts.push({ x: this.x + 0.28, y: this.y - 0.08, z: 3.2, vz: 96, team: "rebel" });
       this.fireCd = 0.12;
       audio.blaster();
     }
-    if (input.torpedo && this.torpCd <= 0) {
-      if (this.torpedoes <= 0) this.message = "NO TORPEDOES LEFT";
-      else if (!this.locked) this.message = "TARGETING COMPUTER NOT LOCKED";
-      else {
-        this.torpedoes -= 1;
-        this.bolts.push({ x: this.x, y: this.y, z: 4, vz: 70, team: "rebel", torpedo: true });
-        this.torpCd = 0.6;
-        audio.torpedo();
-      }
-    }
+    if (input.torpedo && this.torpCd <= 0) this.launchTorpedo();
 
     for (const b of this.bolts) b.z += b.vz * dt;
     for (const f of this.foes) {
@@ -157,17 +173,17 @@ export class TrenchRun {
         f.x += Math.sin(this.time * 1.7 + f.z) * dt * 1.4;
         f.y += Math.cos(this.time * 1.3 + f.x) * dt * 0.8;
       }
-      if (f.cd <= 0 && f.z < 90 && f.z > 8) {
+      if (this.graceT <= 0 && f.cd <= 0 && f.z < 110 && f.z > 10) {
         this.bolts.push({
           x: f.x,
           y: f.y,
           z: f.z,
-          vz: -55,
+          vz: -48,
           team: "empire",
         });
-        f.cd = (f.kind === "vader" ? 0.45 : 0.9) * this.tune.trenchFireRate;
+        f.cd = (f.kind === "vader" ? 0.55 : 1.05) * this.tune.trenchFireRate;
       }
-      if (f.z < 3 && f.kind !== "turret" && dist(f.x, f.y, this.x, this.y) < 0.9) {
+      if (this.graceT <= 0 && f.z < 3 && f.kind !== "turret" && dist(f.x, f.y, this.x, this.y) < 0.9) {
         this.shield -= 16 * this.tune.trenchDamage;
         f.hp = 0;
         audio.explosion();
@@ -181,10 +197,16 @@ export class TrenchRun {
           if (Math.abs(b.z - f.z) < 3 && dist(b.x, b.y, f.x, f.y) < (f.kind === "turret" ? 0.7 : 0.85)) {
             f.hp -= b.torpedo ? 40 : 10;
             b.z = 999;
-            this.sparks.push({ x: f.x, y: f.y, z: f.z, life: 0.3, color: "#ffb347" });
+            this.sparks.push({ x: f.x, y: f.y, z: f.z, life: 0.42, color: "#ffe08a" });
+            this.sparks.push({ x: f.x + 0.2, y: f.y + 0.15, z: f.z, life: 0.28, color: "#ff6b4a" });
             if (f.hp <= 0) {
-              this.score += f.kind === "vader" ? 1500 : f.kind === "turret" ? 200 : 350;
+              const gain = f.kind === "vader" ? 1500 : f.kind === "turret" ? 200 : 350;
+              this.score += gain;
+              this.message = `${f.kind === "turret" ? "TURRET" : f.kind === "vader" ? "VADER" : "TIE"} DESTROYED +${gain}`;
+              this.sparks.push({ x: f.x, y: f.y, z: f.z, life: 0.55, color: "#fff4c4" });
               audio.explosion();
+            } else {
+              this.message = "HIT";
             }
           }
         }
@@ -211,8 +233,8 @@ export class TrenchRun {
 
     if (this.spawnT <= 0) {
       if (this.foes.filter((f) => f.kind === "turret").length < 7) this.spawnTurret();
-      if (this.foes.filter((f) => f.kind !== "turret").length < 4) this.spawnTie(false);
-      this.spawnT = 1.6;
+      if (this.graceT <= 0 && this.foes.filter((f) => f.kind !== "turret").length < 3) this.spawnTie(false);
+      this.spawnT = 1.8;
     }
     if (!this.vaderSpawned && this.distance < 9000) {
       this.spawnTie(true);
@@ -223,10 +245,12 @@ export class TrenchRun {
     if (this.shield <= 0) {
       this.lost = true;
       this.message = "X-WING DESTROYED";
+      this.failReason = "Shields depleted. Trench fire destroyed the X-Wing before the exhaust port.";
     }
     if (this.distance <= 0 && !this.won) {
       this.lost = true;
       this.message = "MISSED THE EXHAUST PORT";
+      this.failReason = "The exhaust port was missed. Align the reticle and fire a proton torpedo during the lock window.";
     }
   }
 
@@ -244,11 +268,15 @@ export class TrenchRun {
       lost: this.lost,
       message: this.message,
       difficulty: this.tune.short,
+      failReason: this.failReason,
+      torpedoReady: this.locked && this.torpedoes > 0,
+      reticleLabel: this.locked ? "LOCKED" : this.distance < 2200 ? "ALIGN RETICLE" : "TRENCH",
+      distanceMeter: `EXHAUST PORT ${Math.round(this.distance)}m`,
       objectiveLine: this.locked
-        ? "Locked on — fire a proton torpedo"
+        ? "TARGET LOCKED! TAP TORPEDO OR FIRE!"
         : this.distance < 2200
-          ? "Center the X-Wing to lock the exhaust port"
-          : "Fly the trench, dodge fire, and clear turrets",
+          ? "EXHAUST PORT AHEAD — ALIGN RETICLE"
+          : "FLY THE TRENCH — BLAST TIES & TURRETS",
     };
   }
 
@@ -269,6 +297,8 @@ export class TrenchRun {
       won: this.won,
       lost: this.lost,
       message: this.message,
+      failReason: this.failReason,
+      graceT: this.graceT,
       bolts: this.bolts,
       foes: this.foes,
       sparks: this.sparks,
@@ -292,6 +322,8 @@ export class TrenchRun {
     won: boolean;
     lost: boolean;
     message: string;
+    failReason?: string;
+    graceT?: number;
     bolts: Bolt[];
     foes: Foe[];
     sparks: Spark[];
@@ -312,6 +344,8 @@ export class TrenchRun {
     this.won = data.won;
     this.lost = data.lost;
     this.message = data.message;
+    if (typeof data.failReason === "string") this.failReason = data.failReason;
+    if (typeof data.graceT === "number") this.graceT = data.graceT;
     this.bolts = data.bolts;
     this.foes = data.foes;
     this.sparks = data.sparks;

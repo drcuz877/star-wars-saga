@@ -18,7 +18,7 @@ export class TrenchRenderer {
   private sky: THREE.Mesh | null = null;
   private starField: THREE.Points | null = null;
   private textures: THREE.Texture[] = [];
-  private boltGeo = new THREE.CapsuleGeometry(0.055, 0.5, 3, 6);
+  private boltGeo = new THREE.CapsuleGeometry(0.085, 0.72, 4, 8);
   private sparkGeo = new THREE.SphereGeometry(0.14, 6, 6);
   private built = false;
   private scroll = 0;
@@ -117,12 +117,13 @@ export class TrenchRenderer {
     for (const bolt of game.bolts) {
       let mesh = this.bolts.get(bolt);
       if (!mesh) {
-        const color = bolt.torpedo ? "#ffe08a" : bolt.team === "rebel" ? "#ff3355" : "#39ff7a";
+        const color = bolt.torpedo ? "#ffe08a" : bolt.team === "rebel" ? "#ff4d6a" : "#39ff7a";
         mesh = new THREE.Mesh(
           this.boltGeo,
-          new THREE.MeshStandardMaterial({ color, emissive: color, emissiveIntensity: 2.4 }),
+          new THREE.MeshStandardMaterial({ color, emissive: color, emissiveIntensity: 3.2 }),
         );
-        if (bolt.torpedo) mesh.scale.set(1.8, 2.1, 1.8);
+        if (bolt.torpedo) mesh.scale.set(2.1, 2.4, 2.1);
+        else if (bolt.team === "rebel") mesh.scale.set(1.35, 1.45, 1.35);
         this.root.add(mesh);
         this.bolts.set(bolt, mesh);
       }
@@ -145,7 +146,7 @@ export class TrenchRenderer {
     for (const s of game.sparks) {
       const mesh = new THREE.Mesh(
         this.sparkGeo,
-        new THREE.MeshStandardMaterial({ color: s.color, emissive: s.color, emissiveIntensity: 2 }),
+        new THREE.MeshStandardMaterial({ color: s.color, emissive: s.color, emissiveIntensity: 3.2 }),
       );
       mesh.position.set(s.x, s.y, -s.z);
       this.root.add(mesh);
@@ -158,7 +159,7 @@ export class TrenchRenderer {
       const core = this.port.getObjectByName("core") as THREE.Mesh | undefined;
       if (core) {
         const mat = core.material as THREE.MeshStandardMaterial;
-        mat.emissive.set(game.locked ? "#ff5a4a" : "#ffbf4a");
+        mat.emissive.set(game.locked ? "#5dff8a" : "#ffbf4a");
         mat.emissiveIntensity = game.locked ? 2.8 : 1.8;
       }
       const glow = this.port.getObjectByName("glow") as THREE.PointLight | undefined;
