@@ -16,7 +16,9 @@ export interface GroundHud {
   message: string;
   won: boolean;
   lost: boolean;
-  portraits: { id: CharacterId; hp: number; maxHp: number; active: boolean; down: boolean }[];
+  portraits: { id: CharacterId; hp: number; maxHp: number; active: boolean; partner: boolean; bench: boolean; down: boolean }[];
+  stage: number;
+  stageLabel: string;
   abilities: { name: string; short: string; key: string; cd: number; max: number; icon: string }[];
   assist: { label: string; swap: number; ability: number } | null;
   waypoint: { x: number; y: number } | null;
@@ -27,7 +29,8 @@ export interface GroundHud {
 export interface Actor {
   id: string;
   team: "rebel" | "empire";
-  kind: "hero" | "trooper" | "officer" | "vader" | "leia";
+  kind: "hero" | "trooper" | "officer" | "heavy" | "vader" | "leia";
+  onField: boolean;
   charId?: CharacterId;
   x: number;
   y: number;
@@ -119,15 +122,22 @@ export class GroundMission {
   tune: DifficultyTune;
   vaderSpawned = false;
   guestPilot = false;
+  coop = false;
+  partner = 1;
+  stage = 1;
+  doorsOpen = [false, false, false];
+  stageWave = 0;
+  pickups: { x: number; y: number; taken: boolean }[] = [];
 
-  constructor(act: 1 | 2, squad: CharacterId[], banner: string, objective: string, difficulty: Difficulty = "knight") {
+  constructor(act: 1 | 2, squad: CharacterId[], banner: string, objective: string, difficulty: Difficulty = "knight", coop = false) {
     this.act = act;
-    this.squad = squad.slice(0, 4);
+    this.squad = squad.slice(0, 7);
     while (this.squad.length < 4) this.squad.push("luke");
     this.banner = banner;
     this.objective = objective;
     this.difficulty = difficulty;
     this.tune = tuneFor(difficulty);
+    this.coop = coop;
     this.buildMap();
     this.spawnSquad();
     this.spawnStartEnemies();
@@ -135,65 +145,87 @@ export class GroundMission {
 
   private buildMap(): void {
     if (this.act === 1) {
-      this.w = 36;
-      this.h = 26;
+      this.w = 54;
+      this.h = 24;
       this.map = Array.from({ length: this.h }, (_, y) =>
         Array.from({ length: this.w }, (_, x) => (x === 0 || y === 0 || x === this.w - 1 || y === this.h - 1 ? 1 : 0)),
       );
-      for (let x = 4; x < 14; x++) {
+      this.placeDoor(17, 10, 14);
+      this.placeDoor(35, 10, 14);
+      for (let x = 4; x < 12; x++) {
         this.map[4]![x] = 2;
-        this.map[21]![x] = 2;
+        this.map[19]![x] = 2;
       }
-      for (let y = 7; y < 12; y++) this.map[y]![5] = 2;
-      this.map[3]![18] = 3;
-      this.terminals.push({ x: 18, y: 3, progress: 0, done: false, label: "TRACTOR BEAM" });
-      for (let y = 14; y < 19; y++) {
-        for (let x = 10; x < 16; x++) {
+      for (let y = 6; y < 10; y++) this.map[y]![5] = 2;
+      this.addTerminal(12, 3, "BLAST DOOR");
+      this.addTerminal(24, 4, "POWER A");
+      this.addTerminal(30, 18, "POWER B");
+      for (let y = 12; y < 17; y++) {
+        for (let x = 8; x < 13; x++) {
           if (this.map[y]![x] === 0) this.map[y]![x] = 5;
         }
       }
-      this.map[12]![this.w - 2] = 4;
-      for (let y = 10; y < 16; y++) this.map[y]![this.w - 2] = 4;
+      for (let y = 10; y < 15; y++) this.map[y]![this.w - 2] = 4;
+      this.pickups.push({ x: 20, y: 12, taken: false }, { x: 40, y: 12, taken: false });
     } else {
-      this.w = 42;
+      this.w = 60;
       this.h = 18;
       this.map = Array.from({ length: this.h }, (_, y) =>
         Array.from({ length: this.w }, (_, x) => {
           if (x === 0 || y === 0 || x === this.w - 1 || y === this.h - 1) return 1;
           if (y === 1 || y === this.h - 2) return 1;
-          if ((x === 10 || x === 20 || x === 30) && (y < 6 || y > 11)) return 1;
-          if (y === 8 && x % 5 === 0) return 5;
+          if (y === 8 && x % 6 === 0) return 5;
           return 0;
         }),
       );
-      const spots = [
-        [8, 4],
-        [18, 13],
-        [28, 4],
-      ] as const;
-      spots.forEach(([x, y], i) => {
-        this.map[y]![x] = 3;
-        this.terminals.push({ x, y, progress: 0, done: false, label: `TERMINAL ${i + 1}` });
-      });
+      this.placeDoor(19, 7, 10);
+      this.placeDoor(41, 7, 10);
+      this.addTerminal(12, 4, "ELEVATOR LOCK");
+      this.addTerminal(26, 13, "CELL LOCK A");
+      this.addTerminal(34, 4, "CELL LOCK B");
+      this.addTerminal(50, 13, "ESCAPE LOCK");
       this.map[8]![36] = 6;
-      this.map[9]![this.w - 2] = 4;
-      this.map[8]![this.w - 2] = 4;
-      this.map[7]![this.w - 2] = 4;
+      for (let y = 7; y < 11; y++) this.map[y]![this.w - 2] = 4;
+      this.pickups.push({ x: 22, y: 8, taken: false }, { x: 44, y: 8, taken: false });
     }
   }
 
+  private placeDoor(x: number, y0: number, y1: number): void {
+    for (let y = 2; y < this.h - 2; y++) this.map[y]![x] = 1;
+    for (let y = y0; y <= y1; y++) this.map[y]![x] = 4;
+  }
+
+  private addTerminal(x: number, y: number, label: string): void {
+    this.map[y]![x] = 3;
+    this.terminals.push({ x, y, progress: 0, done: false, label });
+  }
+
+  doorIndex(x: number, y: number): number {
+    if (this.act === 1 && x === 17) return 0;
+    if (this.act === 1 && x === 35) return 1;
+    if (this.act === 1 && x === this.w - 2) return 2;
+    if (this.act === 2 && x === 19) return 0;
+    if (this.act === 2 && x === 41) return 1;
+    if (this.act === 2 && x === this.w - 2) return 2;
+    void y;
+    return -1;
+  }
+
   private spawnSquad(): void {
-    const sx = this.act === 1 ? 11 : 3;
-    const sy = this.act === 1 ? 15 : 8;
+    const sx = this.act === 1 ? 6 : 4;
+    const sy = this.act === 1 ? 12 : 8;
+    this.partner = Math.min(1, this.squad.length - 1);
     this.squad.forEach((id, i) => {
       const def = CHARACTERS[id];
+      const onField = i === 0 || i === this.partner;
       this.actors.push({
         id: `p${i}`,
         team: "rebel",
         kind: "hero",
         charId: id,
-        x: sx + (i % 2) * 2.6,
-        y: sy + Math.floor(i / 2) * 2.6,
+        onField,
+        x: onField ? sx + (i === this.partner ? 2.4 : 0) : sx,
+        y: onField ? sy + (i === this.partner ? 2.2 : 0) : sy,
         hp: def.maxHp,
         maxHp: def.maxHp,
         r: def.radius / TILE,
@@ -217,6 +249,7 @@ export class GroundMission {
         team: "rebel",
         kind: "leia",
         charId: "leia",
+        onField: true,
         x: 36,
         y: 8,
         hp: 80,
@@ -239,30 +272,60 @@ export class GroundMission {
   }
 
   private spawnStartEnemies(): void {
+    this.beginStage(1);
+  }
+
+  private stageBounds(): { x0: number; x1: number; y0: number; y1: number } {
     if (this.act === 1) {
-      this.spawnWave(4, 1);
-    } else {
-      this.spawnWave(5, 1);
+      if (this.stage === 1) return { x0: 3, x1: 15, y0: 3, y1: 20 };
+      if (this.stage === 2) return { x0: 19, x1: 33, y0: 3, y1: 20 };
+      return { x0: 37, x1: 51, y0: 3, y1: 20 };
+    }
+    if (this.stage === 1) return { x0: 3, x1: 17, y0: 3, y1: 14 };
+    if (this.stage === 2) return { x0: 21, x1: 39, y0: 3, y1: 14 };
+    return { x0: 43, x1: 57, y0: 3, y1: 14 };
+  }
+
+  private beginStage(stage: number): void {
+    this.stage = stage;
+    this.stageWave = 0;
+    this.spawnStageWave();
+  }
+
+  private spawnStageWave(): void {
+    const pad = this.difficulty === "padawan" ? -1 : this.difficulty === "master" ? 1 : 0;
+    this.stageWave += 1;
+    this.wave += 1;
+    if (this.stage === 1) {
+      this.spawnWave(5 + pad, 1, 0);
+    } else if (this.stage === 2) {
+      this.spawnWave(5 + pad, this.stageWave === 1 ? 1 : 2, this.stageWave === 2 ? 2 : 1);
+    } else if (!this.vaderSpawned) {
+      this.spawnWave(4 + pad, 1, 1);
+      this.spawnEnemy("vader");
+      this.vaderSpawned = true;
+      this.message = this.act === 1 ? "DARTH VADER HAS ARRIVED" : "VADER AMBUSH — HOLD THE ESCAPE BAY";
+      audio.alarm();
     }
   }
 
-  private spawnWave(troopers: number, officers: number): void {
-    if (this.wave > 0) this.recoverSquad();
+  private spawnWave(troopers: number, officers: number, heavies: number): void {
     for (let i = 0; i < troopers; i++) this.spawnEnemy("trooper");
     for (let i = 0; i < officers; i++) this.spawnEnemy("officer");
-    this.wave += 1;
+    for (let i = 0; i < heavies; i++) this.spawnEnemy("heavy");
   }
 
-  private spawnEnemy(kind: "trooper" | "officer" | "vader"): void {
-    let x = this.act === 1 ? rand(20, 32) : rand(14, 38);
-    let y = this.act === 1 ? rand(4, 18) : rand(4, 13);
-    for (let n = 0; n < 20 && this.solid(x, y); n++) {
-      x = rand(8, this.w - 4);
-      y = rand(3, this.h - 3);
+  private spawnEnemy(kind: "trooper" | "officer" | "heavy" | "vader"): void {
+    const zone = this.stageBounds();
+    let x = rand(zone.x0, zone.x1);
+    let y = rand(zone.y0, zone.y1);
+    for (let n = 0; n < 24 && this.solid(x, y); n++) {
+      x = rand(zone.x0, zone.x1);
+      y = rand(zone.y0, zone.y1);
     }
-    const baseHp = kind === "vader" ? 520 : kind === "officer" ? 55 : 42;
+    const baseHp = kind === "vader" ? 640 : kind === "heavy" ? 90 : kind === "officer" ? 55 : 42;
     const hp = Math.round(baseHp * this.tune.enemyHp);
-    const baseSpeed = kind === "vader" ? 3.4 * this.tune.vaderSpeed : kind === "officer" ? 2.6 : 3.1;
+    const baseSpeed = kind === "vader" ? 3.4 * this.tune.vaderSpeed : kind === "heavy" ? 2.3 : kind === "officer" ? 2.6 : 3.1;
     this.actors.push({
       id: `${kind}-${Math.random().toString(36).slice(2, 7)}`,
       team: "empire",
@@ -271,7 +334,8 @@ export class GroundMission {
       y,
       hp,
       maxHp: hp,
-      r: kind === "vader" ? 0.5 : 0.4,
+      onField: true,
+      r: kind === "vader" ? 0.5 : kind === "heavy" ? 0.46 : 0.4,
       speed: baseSpeed,
       facing: Math.PI,
       cd: [0, 0, 0, 0],
@@ -293,7 +357,10 @@ export class GroundMission {
     if (tx < 0 || ty < 0 || tx >= this.w || ty >= this.h) return true;
     const t = this.map[ty]![tx]!;
     if (t === 1 || t === 2) return true;
-    if (t === 4 && !this.doorOpen) return true;
+    if (t === 4) {
+      const door = this.doorIndex(tx, ty);
+      if (door < 0 || !this.doorsOpen[door]) return true;
+    }
     if (t === 6 && !this.leiaRescued) return true;
     return false;
   }
@@ -303,28 +370,47 @@ export class GroundMission {
   }
 
   setActive(i: number): void {
-    if (i < 0 || i > 3) return;
+    if (i < 0 || i >= this.squad.length) return;
     const next = this.actors.find((a) => a.id === `p${i}`);
-    if (!next || next.down) return;
+    const current = this.hero();
+    if (!next || next.down || next.kind !== "hero") return;
+    if (i === this.active) return;
+    if (i === this.partner) {
+      this.partner = this.active;
+      this.active = i;
+    } else {
+      const x = current.x;
+      const y = current.y;
+      current.onField = false;
+      current.controlled = false;
+      next.onField = true;
+      next.x = x;
+      next.y = y;
+      next.invuln = Math.max(next.invuln, 0.45);
+      this.active = i;
+      this.fx.push({ x, y, life: 0.35, max: 0.35, kind: "ring", color: "#7ee7ff" });
+    }
     this.actors.forEach((a) => {
-      if (a.kind === "hero") a.controlled = false;
+      if (a.kind === "hero") a.controlled = a.id === `p${this.active}`;
     });
-    next.controlled = true;
-    this.active = i;
     next.attackCd = Math.min(next.attackCd, 0.05);
     if (CHARACTERS[next.charId!].weapon === "saber") audio.startHum();
     else audio.stopHum();
   }
 
   cycleSwap(): void {
-    for (let n = 1; n <= 4; n++) {
-      const i = (this.active + n) % 4;
+    for (let n = 1; n <= this.squad.length; n++) {
+      const i = (this.active + n) % this.squad.length;
       const a = this.actors.find((h) => h.id === `p${i}`);
       if (a && !a.down) {
         this.setActive(i);
         return;
       }
     }
+  }
+
+  fieldHeroes(): Actor[] {
+    return this.actors.filter((a) => a.kind === "hero" && a.onField && !a.down);
   }
 
   update(dt: number, input: InputState, viewW: number, viewH: number): void {
@@ -346,9 +432,9 @@ export class GroundMission {
 
     const guest = this.guestInput;
     this.guestInput = null;
-    const partner = this.actors.find((a) => a.id === "p1");
-    this.guestPilot = Boolean(guest && partner && !partner.down);
-    if (guest && partner && !partner.down) {
+    const partner = this.actors.find((a) => a.id === `p${this.partner}`);
+    this.guestPilot = Boolean(this.coop && guest && partner && !partner.down && partner.onField);
+    if (this.guestPilot && guest && partner) {
       this.controlHero(partner, guest, dt, viewW, viewH);
       if (guest.ability !== null) this.cast(partner, guest.ability);
       if (guest.firing && partner.attackCd <= 0) this.basicAttack(partner, guest, viewW, viewH);
@@ -361,10 +447,14 @@ export class GroundMission {
       a.invuln = Math.max(0, a.invuln - dt);
       a.buff = Math.max(0, a.buff - dt);
       a.attackCd = Math.max(0, a.attackCd - dt);
-      if (a.kind === "hero" && !a.controlled && !a.down && !(guest && a.id === "p1")) this.aiHero(a, dt);
+      if (a.kind === "hero" && a.onField && !a.controlled && !a.down && !this.guestPilot) this.aiHero(a, dt);
+      if (a.kind === "hero" && !a.onField && !a.down && this.difficulty === "padawan") {
+        a.hp = Math.min(a.maxHp, a.hp + dt * 4);
+      }
       if (a.team === "empire" && !a.down) this.aiEnemy(a, dt);
     }
     this.separateSquad(dt);
+    this.updatePickups();
 
     this.updateShots(dt);
     this.updateTerminals(dt);
@@ -385,8 +475,17 @@ export class GroundMission {
       this.lost = true;
       this.message = "SQUAD DOWN";
       audio.stopHum();
-    } else if (player.down) {
+    } else if (player.down || !player.onField) {
       this.cycleSwap();
+    } else if (this.fieldHeroes().length < 2) {
+      const bench = this.actors.find((a) => a.kind === "hero" && !a.onField && !a.down && a.id !== `p${this.active}`);
+      if (bench) {
+        const slot = Number(bench.id.slice(1));
+        bench.onField = true;
+        bench.x = player.x + 2.2;
+        bench.y = player.y + 1.6;
+        this.partner = slot;
+      }
     }
   }
 
@@ -517,7 +616,7 @@ export class GroundMission {
   }
 
   private separateSquad(dt: number): void {
-    const heroes = this.actors.filter((h) => h.kind === "hero" && !h.down);
+    const heroes = this.actors.filter((h) => h.kind === "hero" && h.onField && !h.down);
     const minSep = 2.5;
     for (const a of heroes) {
       if (a.controlled || (this.guestPilot && a.id === "p1")) continue;
@@ -624,13 +723,25 @@ export class GroundMission {
     const target =
       chatter ??
       this.actors
-        .filter((h) => h.team === "rebel" && !h.down && h.kind !== "leia")
+        .filter((h) => h.team === "rebel" && !h.down && h.kind !== "leia" && (h.kind !== "hero" || h.onField))
         .sort((p, q) => dist(a.x, a.y, p.x, p.y) - dist(a.x, a.y, q.x, q.y))[0];
     if (!target) return;
     const d = dist(a.x, a.y, target.x, target.y);
     a.facing = Math.atan2(target.y - a.y, target.x - a.x);
     const inSmoke = this.smoke.some((s) => dist(s.x, s.y, a.x, a.y) < 2.4);
     if (inSmoke && a.kind !== "vader") return;
+    if (a.kind === "heavy") {
+      const prefer = 4.4;
+      const n = norm(target.x - a.x, target.y - a.y);
+      if (d > prefer) this.tryMove(a, n.x * a.speed * dt, n.y * a.speed * dt);
+      else this.tryMove(a, -n.y * a.speed * 0.45 * dt, n.x * a.speed * 0.45 * dt);
+      if (a.attackCd <= 0 && d < 9) {
+        this.fire(a, target.x, target.y, 9, "#ff8844", true);
+        a.attackCd = 1.55 * this.tune.fireRate;
+        audio.blaster();
+      }
+      return;
+    }
     if (a.kind === "vader") {
       const reach = this.difficulty === "master" ? 1.28 : 1.1;
       if (d > reach) {
@@ -769,7 +880,7 @@ export class GroundMission {
           const n = norm(e.x - a.x, e.y - a.y);
           e.x += n.x * 1.6;
           e.y += n.y * 1.6;
-          this.hurt(e, 10, a);
+          this.hurt(e, this.outgoing(a, 10), a);
         }
       }
       for (const h of this.actors) if (h.kind === "hero") h.buff = 5;
@@ -781,7 +892,7 @@ export class GroundMission {
       const enemy = this.nearestEnemy(a);
       if (enemy) {
         enemy.stun = 2.4;
-        this.hurt(enemy, 12, a);
+        this.hurt(enemy, this.outgoing(a, 12), a);
         this.fx.push({ x: a.x, y: a.y, tx: enemy.x, ty: enemy.y, life: 0.2, max: 0.2, kind: "beam", color: "#7ee7ff" });
       }
       audio.clash();
@@ -850,6 +961,26 @@ export class GroundMission {
     return true;
   }
 
+  private outgoing(a: Actor, dmg: number): number {
+    if (a.kind !== "hero") return dmg;
+    const ai = !a.controlled && !(this.guestPilot && a.id === `p${this.partner}`);
+    return ai ? dmg * 0.4 : dmg;
+  }
+
+  private updatePickups(): void {
+    const hero = this.hero();
+    for (const p of this.pickups) {
+      if (p.taken) continue;
+      if (dist(hero.x, hero.y, p.x, p.y) < 1.3) {
+        p.taken = true;
+        const heal = this.difficulty === "padawan" ? 40 : this.difficulty === "master" ? 16 : 26;
+        hero.hp = Math.min(hero.maxHp, hero.hp + heal);
+        this.message = "HEALTH PACK";
+        audio.ui();
+      }
+    }
+  }
+
   private slashArc(a: Actor): void {
     const color = a.charId ? CHARACTERS[a.charId].saberColor ?? "#7ad0ff" : "#7ad0ff";
     this.fx.push({
@@ -872,7 +1003,7 @@ export class GroundMission {
       let diff = Math.abs(ang - a.facing);
       while (diff > Math.PI) diff -= Math.PI * 2;
       if (Math.abs(diff) < 1.75) {
-        this.hurt(e, dmg + (a.buff > 0 ? 6 : 0), a);
+        this.hurt(e, this.outgoing(a, dmg + (a.buff > 0 ? 6 : 0)), a);
         this.burst(e.x, e.y, "#9be7ff", "spark");
       }
     }
@@ -885,7 +1016,7 @@ export class GroundMission {
         const n = norm(e.x - a.x, e.y - a.y);
         e.x += n.x * 1.8;
         e.y += n.y * 1.8;
-        this.hurt(e, dmg, a);
+        this.hurt(e, this.outgoing(a, dmg), a);
       }
     }
     this.burst(a.x + Math.cos(a.facing) * 1.5, a.y + Math.sin(a.facing) * 1.5, "#b9f3ff", "ring");
@@ -904,7 +1035,7 @@ export class GroundMission {
       vx: n.x * 12,
       vy: n.y * 12,
       life: 1.1,
-      dmg: dmg + (a.buff > 0 ? 4 : 0),
+      dmg: this.outgoing(a, dmg + (a.buff > 0 ? 4 : 0)),
       team: a.team,
       color,
       reflectable,
@@ -918,7 +1049,7 @@ export class GroundMission {
       s.life -= dt;
       if (this.solid(s.x, s.y)) s.life = 0;
       for (const a of this.actors) {
-        if (a.down || a.team === s.team || a.kind === "leia") continue;
+        if (a.down || a.team === s.team || a.kind === "leia" || (a.kind === "hero" && !a.onField)) continue;
         if (dist(s.x, s.y, a.x, a.y) < a.r + 0.18) {
           if (a.deflect > 0 && s.reflectable) {
             s.team = "rebel";
@@ -968,7 +1099,7 @@ export class GroundMission {
 
   private explode(x: number, y: number, r: number, dmg: number): void {
     for (const e of this.actors) {
-      if (e.down || e.kind === "leia") continue;
+      if (e.down || e.kind === "leia" || (e.kind === "hero" && !e.onField)) continue;
       if (dist(x, y, e.x, e.y) < r) this.hurt(e, dmg, null, false);
     }
     this.burst(x, y, "#ffb347", "boom");
@@ -983,7 +1114,7 @@ export class GroundMission {
     for (const t of this.terminals) {
       if (t.done) continue;
       const helper = this.actors.find(
-        (a) => a.kind === "hero" && !a.down && dist(a.x, a.y, t.x + 0.5, t.y + 0.5) < 1.6,
+        (a) => a.kind === "hero" && a.onField && !a.down && dist(a.x, a.y, t.x + 0.5, t.y + 0.5) < 1.6,
       );
       if (helper && helper.charId !== "r2" && helper.charId !== "c3po") t.progress += dt * 8;
       if (t.progress >= 100) {
@@ -995,73 +1126,105 @@ export class GroundMission {
     }
   }
 
-  private updateObjectives(dt: number): void {
-    const livingEnemies = this.actors.filter((a) => a.team === "empire" && !a.down);
+  private stageTerminalsDone(): boolean {
     if (this.act === 1) {
-      if (this.wave < 3 && livingEnemies.length === 0 && this.spawnT <= 0) {
-        this.spawnWave(3 + this.wave, 1);
-        this.spawnT = 1.2;
-        this.message = "IMPERIAL REINFORCEMENTS";
-        audio.alarm();
+      if (this.stage === 1) return this.terminals[0]?.done === true;
+      if (this.stage === 2) return Boolean(this.terminals[1]?.done && this.terminals[2]?.done);
+      return true;
+    }
+    if (this.stage === 1) return this.terminals[0]?.done === true;
+    if (this.stage === 2) return Boolean(this.terminals[1]?.done && this.terminals[2]?.done);
+    return this.terminals[3]?.done === true;
+  }
+
+  private livingStageEnemies(): Actor[] {
+    const zone = this.stageBounds();
+    return this.actors.filter((a) => a.team === "empire" && !a.down && a.x >= zone.x0 - 1 && a.x <= zone.x1 + 1);
+  }
+
+  private updateObjectives(dt: number): void {
+    const living = this.livingStageEnemies();
+    const p = this.hero();
+    if (this.stage === 2 && this.stageWave < 2 && living.length === 0 && this.spawnT <= 0) {
+      this.spawnT = 1.1;
+      this.spawnStageWave();
+      this.message = "IMPERIAL REINFORCEMENTS";
+      audio.alarm();
+    }
+    if (this.stage < 3 && this.stageTerminalsDone() && living.length === 0 && (this.stage === 1 || this.stageWave >= 2)) {
+      this.doorsOpen[this.stage - 1] = true;
+      this.message = "BLAST DOOR OPEN — ADVANCE";
+    }
+    const gateX = this.act === 1 ? (this.stage === 1 ? 17 : 35) : this.stage === 1 ? 19 : 41;
+    if (this.stage < 3 && this.doorsOpen[this.stage - 1] && p.x > gateX + 0.8) {
+      this.beginStage(this.stage + 1);
+      if (this.difficulty === "padawan") this.recoverSquad();
+    }
+
+    if (this.act === 2 && this.stage >= 2 && this.terminals[1]?.done && this.terminals[2]?.done && !this.leiaRescued) {
+      if (dist(p.x, p.y, 36, 8) < 2.4) this.rescueLeia();
+      else this.message = "CELL OPEN — RESCUE LEIA";
+    }
+    if (this.leiaRescued) {
+      const npc = this.actors.find((a) => a.id === "leia-npc");
+      if (npc) {
+        const n = norm(p.x - npc.x, p.y - npc.y);
+        npc.x += n.x * 3.4 * dt;
+        npc.y += n.y * 3.4 * dt;
       }
-      const sliced = this.terminals.every((t) => t.done);
-      if (sliced && !this.vaderSpawned) {
-        this.recoverSquad();
-        this.spawnEnemy("vader");
-        this.vaderSpawned = true;
-        this.vaderHold = 18;
-        this.message = "DARTH VADER HAS ARRIVED";
-        audio.alarm();
+    }
+
+    if (this.stage === 3) {
+      const vaderDown = this.vaderSpawned && !this.actors.some((a) => a.kind === "vader" && !a.down);
+      const escapeReady = this.act === 1 ? vaderDown : vaderDown && this.stageTerminalsDone() && this.leiaRescued;
+      if (escapeReady) {
+        this.doorsOpen[2] = true;
+        this.doorOpen = true;
+        this.message = this.act === 1 ? "HANGAR CLEAR — REACH THE CORRIDOR" : "ESCAPE LOCK OPEN — REACH THE FALCON";
       }
-      if (this.vaderHold > 0) {
-        this.vaderHold -= dt;
-        const livingVader = this.actors.some((a) => a.kind === "vader" && !a.down);
-        if (!livingVader) this.vaderHold = 0;
-        if (this.vaderHold <= 0) {
-          this.doorOpen = true;
-          this.message = "TRACTOR BEAM DOWN — REACH THE CORRIDOR";
-        }
-      }
-      const p = this.hero();
       if (this.doorOpen && p.x > this.w - 3.2) {
         this.won = true;
-        this.message = "HANGAR SECURED";
+        this.message = this.act === 1 ? "HANGAR SECURED" : "DETENTION BLOCK ESCAPED";
         audio.stopHum();
       }
-    } else {
-      const sliced = this.terminals.filter((t) => t.done).length;
-      if (sliced >= 3 && !this.leiaRescued) {
-        const p = this.hero();
-        if (dist(p.x, p.y, 36, 8) < 2.2) {
-          this.leiaRescued = true;
-          this.message = "PRINCESS LEIA RESCUED";
-          audio.ui();
-          const npc = this.actors.find((a) => a.id === "leia-npc");
-          if (npc) npc.invuln = 0;
-        } else {
-          this.message = "CELL OPEN — RESCUE LEIA";
-        }
-      }
-      if (this.leiaRescued) {
-        const npc = this.actors.find((a) => a.id === "leia-npc");
-        const p = this.hero();
-        if (npc) {
-          const n = norm(p.x - npc.x, p.y - npc.y);
-          npc.x += n.x * 3.4 * dt;
-          npc.y += n.y * 3.4 * dt;
-        }
-        this.doorOpen = true;
-      }
-      if (livingEnemies.length < 3 && this.spawnT <= 0 && this.wave < 5) {
-        this.spawnWave(4, 1);
-        this.spawnT = 2;
-      }
-      const p = this.hero();
-      if (this.doorOpen && this.leiaRescued && p.x > this.w - 3.2) {
-        this.won = true;
-        this.message = "DETENTION BLOCK ESCAPED";
-        audio.stopHum();
-      }
+    }
+  }
+
+  private rescueLeia(): void {
+    this.leiaRescued = true;
+    this.message = "PRINCESS LEIA RESCUED";
+    audio.ui();
+    const npc = this.actors.find((a) => a.id === "leia-npc");
+    if (npc) npc.invuln = 0;
+    if (!this.squad.includes("leia")) {
+      const def = CHARACTERS.leia;
+      const i = this.squad.length;
+      this.squad.push("leia");
+      const hero = this.hero();
+      this.actors.push({
+        id: `p${i}`,
+        team: "rebel",
+        kind: "hero",
+        charId: "leia",
+        onField: false,
+        x: hero.x,
+        y: hero.y,
+        hp: def.maxHp,
+        maxHp: def.maxHp,
+        r: def.radius / TILE,
+        speed: def.speed / TILE,
+        facing: 0,
+        cd: [0, 0, 0, 0],
+        stun: 0,
+        deflect: 0,
+        invuln: 0.4,
+        buff: 0,
+        shield: 0,
+        down: false,
+        attackCd: 0,
+        aiT: 0,
+        controlled: false,
+      });
     }
   }
 
@@ -1075,7 +1238,7 @@ export class GroundMission {
   hud(): GroundHud {
     const portraits = this.squad.map((id, i) => {
       const a = this.actors.find((h) => h.id === `p${i}`)!;
-      return { id, hp: a.hp, maxHp: a.maxHp, active: i === this.active, down: a.down };
+      return { id, hp: a.hp, maxHp: a.maxHp, active: i === this.active, partner: i === this.partner, bench: !a.onField, down: a.down };
     });
     const hero = this.hero();
     const def = CHARACTERS[hero.charId!];
@@ -1087,17 +1250,8 @@ export class GroundMission {
       max: ab.cooldown,
       icon: ab.icon,
     }));
-    let counter = "";
-    if (this.act === 1) {
-      const sliced = this.terminals.filter((t) => t.done).length;
-      counter = this.doorOpen ? "REACH THE CORRIDOR" : `${sliced}/1 TRACTOR BEAM`;
-      if (this.vaderHold > 0) counter = `HOLD VADER ${Math.ceil(this.vaderHold)}s`;
-    } else {
-      const sliced = this.terminals.filter((t) => t.done).length;
-      counter = `${sliced}/3 TERMINALS SLICED`;
-      if (sliced >= 3 && !this.leiaRescued) counter = "RESCUE PRINCESS LEIA";
-      if (this.leiaRescued) counter = "ESCAPE THE BLOCK";
-    }
+    const stageLabel = this.stage === 3 ? "STAGE 3/3 — BOSS" : `STAGE ${this.stage}/3`;
+    const counter = stageLabel;
     const guide = this.missionGuide();
     const lock = this.lockedEnemy();
     return {
@@ -1114,6 +1268,8 @@ export class GroundMission {
       waypoint: guide.waypoint,
       lock: lock ? { x: lock.x, y: lock.y } : null,
       difficulty: this.tune.short,
+      stage: this.stage,
+      stageLabel,
     };
   }
 
@@ -1132,56 +1288,71 @@ export class GroundMission {
     highlight: { x: number; y: number; kind: "terminal" | "door" | "cell" | "enemy" } | null;
   } {
     const hero = this.hero();
-    if (this.act === 1) {
-      const terminal = this.terminals.find((t) => !t.done);
-      if (terminal) {
+    const doorX = this.act === 1 ? (this.stage === 1 ? 17.5 : 35.5) : this.stage === 1 ? 19.5 : 41.5;
+    const doorY = this.act === 1 ? 12 : 8.5;
+    if (this.stage < 3 && this.doorsOpen[this.stage - 1]) {
+      return {
+        line: `STAGE ${this.stage}/3: Blast door open — advance to the next zone`,
+        waypoint: { x: doorX + 1.4, y: doorY },
+        assist: null,
+        highlight: { x: doorX, y: doorY, kind: "door" },
+      };
+    }
+    if (this.stage === 3) {
+      const vader = this.actors.find((a) => a.kind === "vader" && !a.down);
+      if (vader) {
         return {
-          line: "1/3: Use R2-D2 to slice the hangar tractor beam",
+          line: this.act === 1 ? "STAGE 3/3 — BOSS: Defeat Darth Vader" : "STAGE 3/3 — BOSS: Hold off Vader and slice the escape lock",
+          waypoint: { x: vader.x, y: vader.y },
+          assist: this.assistFor(["luke", "obiwan"], "Tap to swap to a Jedi & Fight", 0),
+          highlight: { x: vader.x, y: vader.y, kind: "enemy" },
+        };
+      }
+      if (this.act === 2 && !this.stageTerminalsDone()) {
+        const terminal = this.terminals[3]!;
+        return {
+          line: "STAGE 3/3: Slice the escape lock",
           waypoint: { x: terminal.x + 0.5, y: terminal.y + 0.5 },
           assist: this.assistFor(["r2", "c3po"], "Tap to swap to R2-D2 & Slice", 0),
           highlight: { x: terminal.x + 0.5, y: terminal.y + 0.5, kind: "terminal" },
         };
       }
-      if (this.vaderHold > 0 || this.actors.some((a) => a.kind === "vader" && !a.down)) {
-        const vader = this.actors.find((a) => a.kind === "vader" && !a.down);
-        return {
-          line: `2/3: Hold off Darth Vader${this.vaderHold > 0 ? ` (${Math.ceil(this.vaderHold)}s)` : ""}`,
-          waypoint: vader ? { x: vader.x, y: vader.y } : { x: hero.x, y: hero.y },
-          assist: this.assistFor(["luke", "obiwan"], "Tap to swap to a Jedi & Fight", 0),
-          highlight: vader ? { x: vader.x, y: vader.y, kind: "enemy" } : null,
-        };
-      }
       return {
-        line: this.doorOpen ? "3/3: Reach the hangar corridor" : "2/3: Clear the hangar and hold the line",
-        waypoint: { x: this.w - 2.2, y: 13 },
+        line: this.act === 1 ? "STAGE 3/3: Reach the hangar corridor" : "STAGE 3/3: Reach the Millennium Falcon",
+        waypoint: { x: this.w - 2.2, y: doorY },
         assist: null,
-        highlight: { x: this.w - 1.5, y: 13, kind: "door" },
+        highlight: { x: this.w - 1.5, y: doorY, kind: "door" },
       };
     }
-    const open = this.terminals.filter((t) => !t.done);
+    const open = this.terminals.filter((t) => !t.done && ((this.stage === 1 && t === this.terminals[0]) || (this.stage === 2 && (t === this.terminals[1] || t === this.terminals[2]))));
     if (open.length) {
       const terminal = open.slice().sort((a, b) => dist(hero.x, hero.y, a.x, a.y) - dist(hero.x, hero.y, b.x, b.y))[0]!;
-      const sliced = this.terminals.length - open.length;
       return {
-        line: `1/3: Slice detention terminals (${sliced}/3)`,
+        line: this.act === 1
+          ? this.stage === 1
+            ? "STAGE 1/3: Clear the patrol and slice the blast-door terminal"
+            : "STAGE 2/3: Disable both power terminals and clear the waves"
+          : this.stage === 1
+            ? "STAGE 1/3: Clear the checkpoint and slice the elevator lock"
+            : "STAGE 2/3: Disable both cell locks and free Leia",
         waypoint: { x: terminal.x + 0.5, y: terminal.y + 0.5 },
         assist: this.assistFor(["r2", "c3po"], "Tap to swap to R2-D2 & Slice", 0),
         highlight: { x: terminal.x + 0.5, y: terminal.y + 0.5, kind: "terminal" },
       };
     }
-    if (!this.leiaRescued) {
+    if (this.act === 2 && this.stage === 2 && !this.leiaRescued) {
       return {
-        line: "2/3: Open the cell and rescue Princess Leia",
+        line: "STAGE 2/3: Rescue Princess Leia",
         waypoint: { x: 36.5, y: 8.5 },
-        assist: this.assistFor(["luke", "obiwan", "han"], "Tap to swap & Rescue Leia", 0),
+        assist: this.assistFor(["luke", "obiwan", "han", "leia"], "Tap to swap & Rescue Leia", 0),
         highlight: { x: 36.5, y: 8.5, kind: "cell" },
       };
     }
     return {
-      line: "3/3: Escort Leia out of the detention block",
-      waypoint: { x: this.w - 2.2, y: 8.5 },
+      line: `STAGE ${this.stage}/3: Clear the remaining Imperials`,
+      waypoint: { x: hero.x, y: hero.y },
       assist: null,
-      highlight: { x: this.w - 1.5, y: 8.5, kind: "door" },
+      highlight: null,
     };
   }
 
@@ -1218,9 +1389,14 @@ export class GroundMission {
       shots: this.shots,
       terminals: this.terminals,
       doorOpen: this.doorOpen,
+      doorsOpen: this.doorsOpen,
       leiaRescued: this.leiaRescued,
       vaderHold: this.vaderHold,
       vaderSpawned: this.vaderSpawned,
+      stage: this.stage,
+      partner: this.partner,
+      squad: this.squad,
+      pickups: this.pickups,
       won: this.won,
       lost: this.lost,
       active: this.active,
@@ -1233,19 +1409,31 @@ export class GroundMission {
     shots: Shot[];
     terminals: Terminal[];
     doorOpen: boolean;
+    doorsOpen?: boolean[];
     leiaRescued: boolean;
     vaderHold: number;
     vaderSpawned?: boolean;
+    stage?: number;
+    partner?: number;
+    squad?: CharacterId[];
+    pickups?: { x: number; y: number; taken: boolean }[];
     won: boolean;
     lost: boolean;
+    active?: number;
   }): void {
     this.actors = data.actors;
     this.shots = data.shots;
     this.terminals = data.terminals;
     this.doorOpen = data.doorOpen;
+    if (data.doorsOpen) this.doorsOpen = data.doorsOpen;
     this.leiaRescued = data.leiaRescued;
     this.vaderHold = data.vaderHold;
     if (typeof data.vaderSpawned === "boolean") this.vaderSpawned = data.vaderSpawned;
+    if (typeof data.stage === "number") this.stage = data.stage;
+    if (typeof data.partner === "number") this.partner = data.partner;
+    if (data.squad) this.squad = data.squad;
+    if (data.pickups) this.pickups = data.pickups;
+    if (typeof data.active === "number") this.active = data.active;
     this.won = data.won;
     this.lost = data.lost;
   }

@@ -22,6 +22,7 @@ export interface TrenchHud {
   torpedoReady: boolean;
   failReason: string;
   distanceMeter: string;
+  sectorLabel: string;
 }
 
 interface Bolt {
@@ -61,7 +62,7 @@ export class TrenchRun {
   torpedoes = 6;
   score = 0;
   time = 0;
-  distance = 18000;
+  distance = 108000;
   speed = 62;
   heading = 0;
   fireCd = 0;
@@ -151,7 +152,7 @@ export class TrenchRun {
     this.heading = this.x * 12;
 
     this.distance = Math.max(0, this.distance - this.speed * dt * 18);
-    this.locked = this.distance < 2200 && Math.abs(this.x) < 0.85 && Math.abs(this.y) < 0.7;
+    this.locked = this.distance < 3200 && Math.abs(this.x) < 0.85 && Math.abs(this.y) < 0.7;
 
     if (input.firing && this.locked && this.torpCd <= 0) {
       this.launchTorpedo();
@@ -210,7 +211,7 @@ export class TrenchRun {
             }
           }
         }
-        if (b.torpedo && this.locked && b.z > 18 && this.distance < 2400) {
+        if (b.torpedo && this.locked && b.z > 18 && this.distance < 3600) {
           this.won = true;
           this.score += 5000;
           this.message = "THERMAL EXHAUST PORT DESTROYED";
@@ -231,15 +232,20 @@ export class TrenchRun {
       return s.life > 0;
     });
 
+    const sector = this.sector();
     if (this.spawnT <= 0) {
-      if (this.foes.filter((f) => f.kind === "turret").length < 7) this.spawnTurret();
-      if (this.graceT <= 0 && this.foes.filter((f) => f.kind !== "turret").length < 3) this.spawnTie(false);
-      this.spawnT = 1.8;
+      const turretCap = sector === 1 ? 5 : sector === 2 ? 9 : 7;
+      const tieCap = sector === 1 ? 2 : sector === 2 ? 4 : 3;
+      if (this.foes.filter((f) => f.kind === "turret").length < turretCap) this.spawnTurret();
+      if (this.graceT <= 0 && this.foes.filter((f) => f.kind === "tie").length < tieCap) this.spawnTie(false);
+      this.spawnT = sector === 2 ? 1.25 : 1.7;
     }
-    if (!this.vaderSpawned && this.distance < 9000) {
+    if (!this.vaderSpawned && sector === 3) {
       this.spawnTie(true);
+      this.spawnTie(false);
+      this.spawnTie(false);
       this.vaderSpawned = true;
-      this.message = "VADER'S TIE ADVANCED INBOUND";
+      this.message = "VADER'S WINGMEN INBOUND";
     }
     if (this.shield < 100) this.shield = Math.min(100, this.shield + this.tune.trenchRegen * dt);
     if (this.shield <= 0) {
@@ -272,12 +278,23 @@ export class TrenchRun {
       torpedoReady: this.locked && this.torpedoes > 0,
       reticleLabel: this.locked ? "LOCKED" : this.distance < 2200 ? "ALIGN RETICLE" : "TRENCH",
       distanceMeter: `EXHAUST PORT ${Math.round(this.distance)}m`,
+      sectorLabel: this.sector() === 3 ? "SECTOR 3/3 — VADER" : `SECTOR ${this.sector()}/3`,
       objectiveLine: this.locked
         ? "TARGET LOCKED! TAP TORPEDO OR FIRE!"
-        : this.distance < 2200
+        : this.distance < 3200
           ? "EXHAUST PORT AHEAD — ALIGN RETICLE"
-          : "FLY THE TRENCH — BLAST TIES & TURRETS",
+          : this.sector() === 3
+            ? "SECTOR 3/3 — VADER'S WINGMEN, THEN LOCK ON"
+            : this.sector() === 2
+              ? "SECTOR 2/3 — TURRET GAUNTLET"
+              : "SECTOR 1/3 — OUTER TRENCH APPROACH",
     };
+  }
+
+  sector(): 1 | 2 | 3 {
+    if (this.distance > 72000) return 1;
+    if (this.distance > 36000) return 2;
+    return 3;
   }
 
   snapshot(): unknown {

@@ -320,6 +320,9 @@ export class Input {
       if (e.code === "Digit2") this.pendingSwap = 1;
       if (e.code === "Digit3") this.pendingSwap = 2;
       if (e.code === "Digit4") this.pendingSwap = 3;
+      if (e.code === "Digit5") this.pendingSwap = 4;
+      if (e.code === "Digit6") this.pendingSwap = 5;
+      if (e.code === "Digit7") this.pendingSwap = 6;
     }
     if (e.code === "KeyM") this.pendingMute = true;
     if (e.code === "Tab" && !e.repeat) this.pendingTab = true;

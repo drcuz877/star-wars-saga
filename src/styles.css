@@ -137,6 +137,8 @@ button:hover:not(:disabled) { filter: brightness(1.08); }
 }
 .face svg, .portrait-art svg, .face img, .portrait-art img { width: 100%; height: 100%; display: block; object-fit: cover; }
 .portrait.active .face { border-color: var(--cyan); box-shadow: 0 0 0 3px rgba(126,231,255,0.55), 0 0 16px rgba(126,231,255,0.35); }
+.portrait.partner .face { border-color: #f5d76e; }
+.portrait.bench { opacity: 0.72; }
 .hpbar span.on { background: #5dffb0; }
 .ability { box-shadow: 0 0 12px rgba(126,231,255,0.18); }
 .trench-hud .tl, .trench-hud .tr, .trench-hud .ml, .trench-hud .mr, .trench-hud .br, .trench-hud .bc {

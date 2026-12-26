@@ -169,6 +169,7 @@ export class GroundRenderer {
 
     const seen = new Set<string>();
     for (const actor of game.actors) {
+      if (actor.kind === "hero" && !actor.onField) continue;
       seen.add(actor.id);
       let live = this.actors.get(actor.id);
       if (!live) {
@@ -375,6 +376,8 @@ export class GroundRenderer {
             }),
           );
           door.position.set(x + 0.5, 1.15, y + 0.5);
+          door.userData.tx = x;
+          door.userData.ty = y;
           this.root.add(door);
           this.doors.push(door);
         }
@@ -708,10 +711,12 @@ export class GroundRenderer {
       material.color.set(term.done ? "#1f6f4a" : "#12384a");
     });
     for (const door of this.doors) {
+      const idx = game.doorIndex(Number(door.userData.tx), Number(door.userData.ty));
+      const open = idx >= 0 ? Boolean(game.doorsOpen[idx]) : game.doorOpen;
       const material = door.material as THREE.MeshStandardMaterial;
-      material.color.set(game.doorOpen ? "#1d5a3a" : "#5a3040");
-      material.emissive.set(game.doorOpen ? "#2f8a55" : "#7a2030");
-      door.position.y = game.doorOpen ? 2.4 : 1.15;
+      material.color.set(open ? "#1d5a3a" : "#5a3040");
+      material.emissive.set(open ? "#2f8a55" : "#7a2030");
+      door.position.y = open ? 2.4 : 1.15;
     }
   }
 

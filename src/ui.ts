@@ -94,7 +94,7 @@ export function renderBrief(squad: CharacterId[], difficulty: Difficulty): strin
   return `
     <section class="screen">
       <div class="brand"><p>EPISODE IV</p><h1>A NEW HOPE</h1></div>
-      <p class="help">Pick a squad of four. Move with WASD / Arrows / Numpad. Swap anytime with portraits, 1–4, or Tab. Acts: Hangar Bay 327, Detention Block AA-23, Trench Run.</p>
+      <p class="help">Pick a squad of four. Move with WASD / Arrows / Numpad. Two heroes fight at once. Swap anytime with portraits, 1–7, or Tab. Acts: Hangar Bay 327, Detention Block AA-23, Trench Run.</p>
       ${renderDifficultyPicker(difficulty)}
       <div class="squad-pick">${picks}</div>
       <div class="menu-row">
@@ -171,7 +171,7 @@ export function renderLobby(room: RoomSnapshot | null, you: string, isHost: bool
 export function renderGroundHud(hud: GroundHud, muted: boolean): string {
   const portraits = hud.portraits
     .map(
-      (p, i) => `<button class="portrait ${p.active ? "active" : ""}" data-swap="${i}" data-action="swap" data-i="${i}">
+      (p, i) => `<button class="portrait ${p.active ? "active" : ""} ${p.partner ? "partner" : ""} ${p.bench ? "bench" : ""}" data-swap="${i}" data-action="swap" data-i="${i}">
         ${portraitFace(p.id)}
         <div class="hpbar">${Array.from({ length: 6 }, (_, n) => `<span class="${p.hp / p.maxHp > n / 6 ? "on" : ""}"></span>`).join("")}</div>
       </button>`,
@@ -213,6 +213,7 @@ export function renderGroundHud(hud: GroundHud, muted: boolean): string {
 export function patchGroundHud(root: HTMLElement, hud: GroundHud, muted: boolean): boolean {
   const host = root.querySelector(".hud");
   if (!host) return false;
+  if (host.querySelectorAll(".portrait").length !== hud.portraits.length) return false;
   const mute = host.querySelector(".mute-btn");
   if (mute) mute.textContent = muted ? "MUTED" : "SOUND";
   const act = host.querySelector(".banner .act");
@@ -229,6 +230,8 @@ export function patchGroundHud(root: HTMLElement, hud: GroundHud, muted: boolean
     const btn = host.querySelector<HTMLElement>(`.portrait[data-swap="${i}"]`);
     if (!btn) return;
     btn.classList.toggle("active", p.active);
+    btn.classList.toggle("partner", p.partner);
+    btn.classList.toggle("bench", p.bench);
     btn.querySelectorAll(".hpbar span").forEach((pip, n) => {
       pip.classList.toggle("on", p.hp / p.maxHp > n / 6);
     });
@@ -288,7 +291,7 @@ export function renderTrenchHud(hud: TrenchHud, muted: boolean): string {
       <button class="mute-btn" data-action="mute">${muted ? "MUTED" : "SOUND"}</button>
       <button class="view-btn" data-action="reset-view">View</button>
       <div class="enemy-hp-layer" data-hp-layer></div>
-      <div class="tl">MISSION: TRENCH RUN<br/>TARGET: DEATH STAR</div>
+      <div class="tl">MISSION: TRENCH RUN<br/>${escapeHtml(hud.sectorLabel)}</div>
       <div class="diff-badge trench-diff">${escapeHtml(hud.difficulty)}</div>
       <div class="objective-banner">${escapeHtml(hud.objectiveLine)}</div>
       <div class="distance-meter">${escapeHtml(hud.distanceMeter)}</div>
@@ -349,6 +352,8 @@ export function patchTrenchHud(root: HTMLElement, hud: TrenchHud, muted: boolean
   if (mute) mute.textContent = muted ? "MUTED" : "SOUND";
   const line = host.querySelector(".objective-banner");
   if (line) line.textContent = hud.objectiveLine;
+  const sector = host.querySelector(".tl");
+  if (sector) sector.innerHTML = `MISSION: TRENCH RUN<br/>${escapeHtml(hud.sectorLabel)}`;
   const badge = host.querySelector(".diff-badge");
   if (badge) badge.textContent = hud.difficulty;
   const score = host.querySelector(".tr");

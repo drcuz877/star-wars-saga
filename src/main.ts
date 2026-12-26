@@ -242,7 +242,7 @@ function syncGroundBars(viewW: number, viewH: number): void {
   const lockId = ground.lockId;
   const bars = ground.actors
     .filter((a) => a.team === "empire" && !a.down)
-    .filter((a) => a.kind === "vader" || a.hp < a.maxHp || a.id === lockId)
+    .filter((a) => a.kind === "vader" || a.kind === "heavy" || a.hp < a.maxHp || a.id === lockId)
     .map((a) => {
       const head = a.kind === "vader" ? 3.15 : 2.45;
       const p = groundView!.project(a.x, head, a.y, viewW, viewH);
@@ -289,7 +289,7 @@ function startAct(next: 1 | 2 | 3): void {
     trenchView.resize(window.innerWidth, window.innerHeight);
     show("trench");
   } else {
-    ground = new GroundMission(next, squad, def.banner, def.objective, save.difficulty);
+    ground = new GroundMission(next, squad, def.banner, def.objective, save.difficulty, net.role !== "solo");
     groundView = new GroundRenderer();
     groundView.resize(window.innerWidth, window.innerHeight);
     ground.aimProjector = (sx, sy, w, h) => groundView!.aim(sx, sy, w, h);

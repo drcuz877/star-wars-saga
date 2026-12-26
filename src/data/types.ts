@@ -9,7 +9,7 @@ export type CharacterId =
   | "r2"
   | "c3po";
 
-export type EnemyKind = "trooper" | "officer" | "vader" | "tie" | "turret";
+export type EnemyKind = "trooper" | "officer" | "heavy" | "vader" | "tie" | "turret";
 
 export type Difficulty = "padawan" | "knight" | "master";
 
