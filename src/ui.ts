@@ -17,6 +17,15 @@ export type Screen =
   | "trench"
   | "result";
 
+function escapeHtml(value: unknown): string {
+  return String(value ?? "")
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&#39;");
+}
+
 function portraitFace(id: CharacterId): string {
   return portraitMarkup(id);
 }
@@ -114,24 +123,26 @@ export function renderMp(error: string): string {
         <input class="code" maxlength="4" data-code placeholder="CODE" />
         <button data-action="join">JOIN</button>
       </div>
-      <p class="help">${error}</p>
+      <p class="help">${escapeHtml(error)}</p>
       <div class="menu-row"><button class="ghost" data-action="title">BACK</button></div>
     </section>`;
 }
 
 export function renderLobby(room: RoomSnapshot | null, you: string, isHost: boolean): string {
   const players = (room?.players ?? [])
-    .map(
-      (p) => `<div class="player-row"><span>${p.name}${p.host ? " · HOST" : ""}${p.id === you ? " · YOU" : ""}</span><span>${p.characterId.toUpperCase()}</span></div>`,
-    )
+    .map((p) => {
+      const mine = p.you === true || (typeof p.id === "string" && p.id === you);
+      return `<div class="player-row"><span>${escapeHtml(p.name)}${p.host ? " · HOST" : ""}${mine ? " · YOU" : ""}</span><span>${escapeHtml(String(p.characterId ?? "").toUpperCase())}</span></div>`;
+    })
     .join("");
   const picks = ROSTER.map(
     (id) => `<button class="pick" data-action="mp-hero" data-id="${id}">${portraitFace(id)}<div>${CHARACTERS[id].name.split(" ")[0]}</div></button>`,
   ).join("");
+  const code = room?.code && /^[A-Z0-9]{4}$/.test(room.code) ? room.code : "----";
   return `
     <section class="screen">
       <div class="brand"><p>LOBBY</p><h1>ROOM CODE</h1></div>
-      <div class="lobby-code">${room?.code ?? "----"}</div>
+      <div class="lobby-code">${code}</div>
       <div class="player-list">${players || "<p class='help'>Waiting for the server…</p>"}</div>
       <div class="squad-pick">${picks}</div>
       <div class="lobby-actions">
@@ -166,13 +177,13 @@ export function renderGroundHud(hud: GroundHud, muted: boolean): string {
       <button class="mute-btn" data-action="mute">${muted ? "MUTED" : "SOUND"}</button>
       <div class="hud-top">
         <div class="portraits">${portraits}</div>
-        <div class="banner"><div class="act">${hud.banner}</div><div class="obj">${hud.objective}</div></div>
-        <div class="chip">${hud.counter}</div>
+        <div class="banner"><div class="act">${escapeHtml(hud.banner)}</div><div class="obj">${escapeHtml(hud.objective)}</div></div>
+        <div class="chip">${escapeHtml(hud.counter)}</div>
       </div>
       <div class="stick" data-stick><div class="knob" data-knob></div></div>
       <div class="touch-actions"><button class="touch-btn" data-fire>FIRE</button></div>
       <div class="abilities">${abilities}</div>
-      ${hud.message ? `<div class="overlay-msg">${hud.message}</div>` : ""}
+      ${hud.message ? `<div class="overlay-msg">${escapeHtml(hud.message)}</div>` : ""}
     </div>`;
 }
 
@@ -202,17 +213,17 @@ export function renderTrenchHud(hud: TrenchHud, muted: boolean): string {
         <button class="touch-btn" data-fire>FIRE</button>
         <button class="touch-btn" data-torpedo>TORPEDO</button>
       </div>
-      ${hud.message ? `<div class="overlay-msg">${hud.message}</div>` : ""}
+      ${hud.message ? `<div class="overlay-msg">${escapeHtml(hud.message)}</div>` : ""}
     </div>`;
 }
 
 export function renderResult(title: string, body: string, nextLabel: string, nextAction: string): string {
   return `
     <section class="screen">
-      <div class="brand"><p>MISSION REPORT</p><h1>${title}</h1></div>
-      <p class="help">${body}</p>
+      <div class="brand"><p>MISSION REPORT</p><h1>${escapeHtml(title)}</h1></div>
+      <p class="help">${escapeHtml(body)}</p>
       <div class="menu-row">
-        <button class="primary" data-action="${nextAction}">${nextLabel}</button>
+        <button class="primary" data-action="${escapeHtml(nextAction)}">${escapeHtml(nextLabel)}</button>
         <button class="ghost" data-action="hub">SAGA SELECT</button>
       </div>
     </section>`;

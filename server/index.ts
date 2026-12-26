@@ -1,3 +1,4 @@
+import { randomBytes } from "node:crypto";
 import { createServer } from "node:http";
 import { existsSync, readFileSync, statSync } from "node:fs";
 import { extname, join, normalize } from "node:path";
@@ -13,6 +14,19 @@ const PUBLIC = join(ROOT, "public");
 const ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
 const MAX_ROOMS = 80;
 const MAX_PLAYERS = 4;
+const PLAYER_ID = /^[A-Za-z0-9_-]{8,64}$/;
+const CSP = [
+  "default-src 'self'",
+  "script-src 'self'",
+  "style-src 'self' 'unsafe-inline'",
+  "img-src 'self' data:",
+  "connect-src 'self' ws: wss:",
+  "font-src 'self'",
+  "object-src 'none'",
+  "base-uri 'self'",
+  "form-action 'self'",
+  "frame-ancestors 'none'",
+].join("; ");
 
 type CharacterId = "luke" | "leia" | "han" | "chewie" | "obiwan" | "r2" | "c3po";
 const ROSTER = new Set<string>(["luke", "leia", "han", "chewie", "obiwan", "r2", "c3po"]);
@@ -42,7 +56,15 @@ const players = new Map<string, { room?: string; queue: unknown[] }>();
 const sockets = new Map<string, WebSocket>();
 
 function uid(): string {
-  return Math.random().toString(36).slice(2, 10);
+  return randomBytes(16).toString("hex");
+}
+
+function cleanName(raw: unknown, fallback: string): string {
+  const text = String(raw ?? fallback)
+    .replace(/[\u0000-\u001F\u007F]/g, "")
+    .trim()
+    .slice(0, 24);
+  return text || fallback;
 }
 
 function makeCode(): string {
@@ -54,7 +76,7 @@ function makeCode(): string {
   return `R${Date.now().toString(36).slice(-3).toUpperCase()}`;
 }
 
-function roomView(room: Room) {
+function roomView(room: Room, viewerId: string) {
   return {
     code: room.code,
     started: room.started,
@@ -62,11 +84,11 @@ function roomView(room: Room) {
     episodeId: room.episodeId,
     freePlay: room.freePlay,
     players: room.players.map((p) => ({
-      id: p.id,
       name: p.name,
       characterId: p.characterId,
       ready: p.ready,
       host: p.host,
+      you: p.id === viewerId,
     })),
   };
 }
@@ -96,7 +118,9 @@ function broadcast(room: Room, msg: unknown, except?: string): void {
 }
 
 function pushRoom(room: Room): void {
-  broadcast(room, { type: "room", room: roomView(room) });
+  for (const p of room.players) {
+    send(p, { type: "room", room: roomView(room, p.id) });
+  }
 }
 
 function leave(playerId: string): void {
@@ -130,7 +154,7 @@ function handleMessage(playerId: string, raw: unknown): void {
     const code = makeCode();
     const player: Player = {
       id: playerId,
-      name: String(msg.name ?? "Rebel Host").slice(0, 24),
+      name: cleanName(msg.name, "Rebel Host"),
       characterId: "luke",
       ready: true,
       host: true,
@@ -166,7 +190,7 @@ function handleMessage(playerId: string, raw: unknown): void {
     leave(playerId);
     const player: Player = {
       id: playerId,
-      name: String(msg.name ?? "Rebel Pilot").slice(0, 24),
+      name: cleanName(msg.name, "Rebel Pilot"),
       characterId: "han",
       ready: true,
       host: false,
@@ -194,12 +218,14 @@ function handleMessage(playerId: string, raw: unknown): void {
   }
   if (type === "start" && player.host) {
     room.started = true;
-    broadcast(room, { type: "start", room: roomView(room) });
+    for (const member of room.players) {
+      send(member, { type: "start", room: roomView(room, member.id) });
+    }
     return;
   }
   if (type === "input" && !player.host) {
     const host = room.players.find((p) => p.host);
-    if (host) send(host, { type: "input", from: playerId, input: msg.input });
+    if (host) send(host, { type: "input", input: msg.input });
     return;
   }
   if (type === "snap" && player.host) {
@@ -212,6 +238,13 @@ app.disable("x-powered-by");
 app.use(express.json({ limit: "64kb" }));
 
 const hits = new Map<string, { n: number; t: number }>();
+app.use((_req, res, next) => {
+  res.setHeader("Content-Security-Policy", CSP);
+  res.setHeader("X-Content-Type-Options", "nosniff");
+  res.setHeader("Referrer-Policy", "no-referrer");
+  next();
+});
+
 app.use((req, res, next) => {
   const ip = req.ip ?? "local";
   const now = Date.now();
@@ -235,12 +268,11 @@ app.get("/api/health", (_req, res) => {
 
 app.post("/api/poll", (req, res) => {
   const body = req.body as { playerId?: string; messages?: unknown[] };
-  let playerId = typeof body.playerId === "string" && body.playerId.length < 40 ? body.playerId : "";
-  if (!playerId) {
+  let playerId = typeof body.playerId === "string" && PLAYER_ID.test(body.playerId) ? body.playerId : "";
+  if (!playerId || !players.has(playerId)) {
     playerId = uid();
     players.set(playerId, { queue: [{ type: "welcome", playerId }] });
   }
-  if (!players.has(playerId)) players.set(playerId, { queue: [{ type: "welcome", playerId }] });
   const messages = Array.isArray(body.messages) ? body.messages.slice(0, 20) : [];
   for (const m of messages) handleMessage(playerId, m);
   const meta = players.get(playerId)!;

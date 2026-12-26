@@ -1,11 +1,12 @@
 export type NetRole = "solo" | "host" | "guest";
 
 export interface LobbyPlayer {
-  id: string;
+  id?: string;
   name: string;
   characterId: string;
   ready: boolean;
   host: boolean;
+  you?: boolean;
 }
 
 export interface RoomSnapshot {
