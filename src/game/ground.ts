@@ -179,7 +179,7 @@ export class GroundMission {
         cd: [0, 0, 0, 0],
         stun: 0,
         deflect: 0,
-        invuln: 0,
+        invuln: 1.6,
         buff: 0,
         shield: 0,
         down: false,
@@ -217,7 +217,7 @@ export class GroundMission {
 
   private spawnStartEnemies(): void {
     if (this.act === 1) {
-      this.spawnWave(6, 2);
+      this.spawnWave(4, 1);
     } else {
       this.spawnWave(5, 1);
     }
@@ -433,7 +433,7 @@ export class GroundMission {
         const n = norm(target.x - a.x, target.y - a.y);
         this.tryMove(a, n.x * a.speed * dt, n.y * a.speed * dt);
       } else if (a.attackCd <= 0) {
-        this.hurt(target, 16, a);
+        this.hurt(target, 10, a);
         a.attackCd = 0.85;
         audio.clash();
         this.burst(target.x, target.y, "#ff4d5a", "spark");
@@ -449,8 +449,8 @@ export class GroundMission {
     else if (d < prefer - 1.5) this.tryMove(a, -n.x * a.speed * dt, -n.y * a.speed * dt);
     else this.tryMove(a, -n.y * a.speed * 0.6 * dt, n.x * a.speed * 0.6 * dt);
     if (a.attackCd <= 0 && d < 10) {
-      this.fire(a, target.x, target.y, a.kind === "officer" ? 7 : 8, "#ff4d4d", true);
-      a.attackCd = a.kind === "officer" ? 1.15 : 0.95;
+      this.fire(a, target.x, target.y, a.kind === "officer" ? 5 : 6, "#ff4d4d", true);
+      a.attackCd = a.kind === "officer" ? 1.45 : 1.25;
       audio.blaster();
     }
   }
@@ -723,7 +723,7 @@ export class GroundMission {
     const livingEnemies = this.actors.filter((a) => a.team === "empire" && !a.down);
     if (this.act === 1) {
       if (this.wave < 3 && livingEnemies.length === 0 && this.spawnT <= 0) {
-        this.spawnWave(5 + this.wave, 1);
+        this.spawnWave(3 + this.wave, 1);
         this.spawnT = 1.2;
         this.message = "IMPERIAL REINFORCEMENTS";
         audio.alarm();

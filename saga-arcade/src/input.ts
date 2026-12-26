@@ -42,6 +42,7 @@ export class Input {
   stickEl: HTMLElement | null = null;
   knobEl: HTMLElement | null = null;
   private wDownAt = 0;
+  private pendingTab = false;
 
   constructor(canvas: HTMLCanvasElement) {
     this.canvas = canvas;
@@ -132,14 +133,14 @@ export class Input {
     this.state.firing = this.mouseDown || keys.has("Space") || this.touchFire;
     this.state.ability = this.pendingAbility;
     this.state.swap = this.pendingSwap;
-    this.state.tabSwap = keys.has("Tab");
+    this.state.tabSwap = this.pendingTab;
+    this.pendingTab = false;
     this.state.torpedo = this.touchTorpedo || keys.has("KeyF") || keys.has("Enter");
     this.state.mute = this.pendingMute;
     this.pendingAbility = null;
     this.pendingSwap = null;
     this.pendingMute = false;
     this.touchTorpedo = false;
-    if (this.state.tabSwap) keys.delete("Tab");
     return this.state;
   }
 
@@ -175,6 +176,7 @@ export class Input {
     if (e.code === "Digit3") this.pendingSwap = 2;
     if (e.code === "Digit4") this.pendingSwap = 3;
     if (e.code === "KeyM") this.pendingMute = true;
+    if (e.code === "Tab" && !e.repeat) this.pendingTab = true;
     if (e.code === "KeyW" && !e.repeat) this.wDownAt = performance.now();
   };
 

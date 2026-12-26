@@ -19,11 +19,12 @@ export type Screen =
 function portraitFace(id: CharacterId): string {
   const c = CHARACTERS[id];
   const initials = c.name
-    .split(" ")
+    .split(/[\s-]+/)
     .map((p) => p[0])
     .join("")
     .slice(0, 2);
-  return `<div class="face" style="background:${c.color}">${initials}</div>`;
+  const dark = id === "han" || id === "chewie" || id === "obiwan";
+  return `<div class="face ${dark ? "dark" : "light"}" style="background:${c.color}">${initials}</div>`;
 }
 
 export function renderTitle(muted: boolean): string {

@@ -87,10 +87,13 @@ button:hover:not(:disabled) { filter: brightness(1.08); }
 .portrait {
   width: 58px; text-align: center; cursor: pointer;
 }
-.portrait .face {
+.face, .portrait .face {
   width: 48px; height: 48px; border-radius: 50%; margin: 0 auto; display: grid; place-items: center;
-  font-weight: 800; color: #081018; border: 2px solid rgba(255,255,255,0.2); background: #334;
+  font-weight: 800; color: #081018; border: 2px solid rgba(255,255,255,0.35); background: #334;
+  text-shadow: 0 1px 0 rgba(255,255,255,0.35);
 }
+.face.light { color: #102033; }
+.face.dark { color: #f4f7ff; text-shadow: none; }
 .portrait.active .face { border-color: var(--cyan); box-shadow: 0 0 0 3px rgba(126,231,255,0.35); }
 .hpbar { margin-top: 4px; height: 7px; border-radius: 99px; background: #1a2030; overflow: hidden; display: flex; gap: 1px; }
 .hpbar span { flex: 1; background: #243044; }
@@ -181,6 +184,8 @@ input.code {
 
 @media (pointer: coarse), (max-width: 900px) {
   .stick { display: block; }
+  .trench-hud .radar { left: 12px; bottom: 148px; }
+  .trench-hud .br { right: 12px; bottom: 176px; max-width: 42vw; }
   .abilities { right: 8px; bottom: max(18px, env(safe-area-inset-bottom)); grid-template-columns: repeat(2, 68px); }
   .ability { height: 68px; }
   .touch-actions {
@@ -190,7 +195,7 @@ input.code {
   .touch-btn { min-width: 74px; }
   .portrait { width: 50px; }
   .portrait .face { width: 42px; height: 42px; }
-  .hud-top { right: 78px; }
+  .hud-top { right: 112px; }
 }
 
 @media (orientation: portrait) and (max-width: 700px) {

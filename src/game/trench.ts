@@ -258,35 +258,31 @@ export class TrenchRun {
     const fr = project(3.8, 1.7, near);
     const nl = project(-3.8, 1.7, far);
     const nr = project(3.8, 1.7, far);
+    const tl = project(-3.8, -1.9, near);
+    const tr = project(3.8, -1.9, near);
     const vl = project(-3.8, -1.9, far);
     const vr = project(3.8, -1.9, far);
 
-    ctx.fillStyle = "#2b323c";
-    ctx.beginPath();
-    ctx.moveTo(fl.x, fl.y);
-    ctx.lineTo(fr.x, fr.y);
-    ctx.lineTo(nr.x, nr.y);
-    ctx.lineTo(nl.x, nl.y);
-    ctx.closePath();
-    ctx.fill();
+    const fillQuad = (
+      a: { x: number; y: number },
+      b: { x: number; y: number },
+      c: { x: number; y: number },
+      d: { x: number; y: number },
+      color: string,
+    ) => {
+      ctx.fillStyle = color;
+      ctx.beginPath();
+      ctx.moveTo(a.x, a.y);
+      ctx.lineTo(b.x, b.y);
+      ctx.lineTo(c.x, c.y);
+      ctx.lineTo(d.x, d.y);
+      ctx.closePath();
+      ctx.fill();
+    };
 
-    ctx.fillStyle = "#3d4654";
-    ctx.beginPath();
-    ctx.moveTo(0, h * 0.42);
-    ctx.lineTo(vl.x, vl.y);
-    ctx.lineTo(nl.x, nl.y);
-    ctx.lineTo(fl.x, Math.max(fl.y, h));
-    ctx.lineTo(0, h);
-    ctx.closePath();
-    ctx.fill();
-    ctx.beginPath();
-    ctx.moveTo(w, h * 0.42);
-    ctx.lineTo(vr.x, vr.y);
-    ctx.lineTo(nr.x, nr.y);
-    ctx.lineTo(fr.x, Math.max(fr.y, h));
-    ctx.lineTo(w, h);
-    ctx.closePath();
-    ctx.fill();
+    fillQuad(fl, fr, nr, nl, "#2b323c");
+    fillQuad(tl, fl, nl, vl, "#3d4654");
+    fillQuad(tr, fr, nr, vr, "#343c48");
 
     for (let z = far; z > near; z -= 8) {
       const zz = z - ((this.time * this.speed * 6) % 8);
@@ -363,11 +359,14 @@ export class TrenchRun {
   }
 
   private drawRadar(ctx: CanvasRenderingContext2D, _w: number, h: number): void {
-    const cx = 58;
-    const cy = h - 64;
+    const el = document.querySelector<HTMLElement>("[data-radar]");
+    const box = el?.getBoundingClientRect();
+    const cx = box ? box.left + box.width / 2 : 58;
+    const cy = box ? box.top + box.height / 2 : h - 64;
+    const radius = box ? Math.min(box.width, box.height) / 2 - 4 : 42;
     ctx.save();
     ctx.beginPath();
-    ctx.arc(cx, cy, 42, 0, Math.PI * 2);
+    ctx.arc(cx, cy, radius, 0, Math.PI * 2);
     ctx.clip();
     ctx.fillStyle = "#5dff8a";
     ctx.beginPath();
