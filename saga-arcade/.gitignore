@@ -1,0 +1,9 @@
+node_modules/
+dist/
+server-dist/
+.DS_Store
+*.log
+.pglite/
+public/__cursor/assets/
+.env
+.env.*
