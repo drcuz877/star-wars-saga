@@ -1,5 +1,6 @@
-import type { CharacterId, SaveData } from "./data/types";
+import type { CharacterId, Difficulty, SaveData } from "./data/types";
 import { isCharacterId } from "./data/characters";
+import { isDifficulty } from "./data/difficulty";
 
 const KEY = "sw-saga-save-v1";
 
@@ -8,6 +9,7 @@ const DEFAULT_SAVE: SaveData = {
   freePlayUnlocked: false,
   muted: false,
   lastSquad: ["obiwan", "luke", "han", "r2"],
+  difficulty: "knight",
 };
 
 export function loadSave(): SaveData {
@@ -23,6 +25,7 @@ export function loadSave(): SaveData {
       freePlayUnlocked: Boolean(parsed.freePlayUnlocked || parsed.episode4Complete),
       muted: Boolean(parsed.muted),
       lastSquad: squad.length === 4 ? squad : [...DEFAULT_SAVE.lastSquad],
+      difficulty: isDifficulty(parsed.difficulty) ? parsed.difficulty : DEFAULT_SAVE.difficulty,
     };
   } catch {
     return { ...DEFAULT_SAVE, lastSquad: [...DEFAULT_SAVE.lastSquad] };
@@ -35,6 +38,12 @@ export function writeSave(data: SaveData): void {
 
 export function markEpisode4Complete(save: SaveData): SaveData {
   const next = { ...save, episode4Complete: true, freePlayUnlocked: true };
+  writeSave(next);
+  return next;
+}
+
+export function setDifficulty(save: SaveData, difficulty: Difficulty): SaveData {
+  const next = { ...save, difficulty };
   writeSave(next);
   return next;
 }

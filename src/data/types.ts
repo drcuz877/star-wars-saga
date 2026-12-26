@@ -11,6 +11,8 @@ export type CharacterId =
 
 export type EnemyKind = "trooper" | "officer" | "vader" | "tie" | "turret";
 
+export type Difficulty = "padawan" | "knight" | "master";
+
 export interface AbilityDef {
   key: AbilityKey;
   id: string;
@@ -62,4 +64,5 @@ export interface SaveData {
   freePlayUnlocked: boolean;
   muted: boolean;
   lastSquad: CharacterId[];
+  difficulty: Difficulty;
 }

@@ -2,6 +2,7 @@ import "./styles.css";
 import { audio } from "./audio";
 import { CHARACTERS, ROSTER, isCharacterId } from "./data/characters";
 import { getEpisode } from "./data/episodes";
+import { isDifficulty } from "./data/difficulty";
 import type { CharacterId, SaveData } from "./data/types";
 import { GroundMission } from "./game/ground";
 import { TrenchRun } from "./game/trench";
@@ -10,7 +11,7 @@ import { net } from "./net";
 import { GLHost, MenuScene, hasWebGL } from "./render/gl";
 import { GroundRenderer } from "./render/ground3d";
 import { TrenchRenderer } from "./render/trench3d";
-import { loadSave, markEpisode4Complete, writeSave } from "./save";
+import { loadSave, markEpisode4Complete, setDifficulty, writeSave } from "./save";
 import {
   renderBrief,
   renderFreePlay,
@@ -97,7 +98,7 @@ function paintUi(): void {
   if (!webglOk) return;
   if (screen === "title") ui.innerHTML = renderTitle(save.muted);
   else if (screen === "hub") ui.innerHTML = renderHub(save);
-  else if (screen === "brief") ui.innerHTML = renderBrief(squad);
+  else if (screen === "brief") ui.innerHTML = renderBrief(squad, save.difficulty);
   else if (screen === "freeplay") ui.innerHTML = renderFreePlay(save, freeAct, freeHero);
   else if (screen === "mp") ui.innerHTML = renderMp(mpError);
   else if (screen === "lobby") ui.innerHTML = renderLobby(net.room, net.playerId, net.role === "host", net.lobbyStatus || net.lastError);
@@ -115,6 +116,14 @@ ui.addEventListener("click", (e) => {
   const action = t.dataset.action;
   if (action === "reset-view") {
     resetView();
+    return;
+  }
+  if (action === "difficulty") {
+    const next = t.dataset.difficulty ?? "";
+    if (isDifficulty(next)) {
+      save = setDifficulty(save, next);
+      paintUi();
+    }
     return;
   }
   if (action === "mute") {
@@ -247,12 +256,12 @@ function syncTrenchBars(viewW: number, viewH: number): void {
   if (!trench || !trenchView) return;
   const bars = trench.foes
     .filter((f) => {
-      const maxHp = f.kind === "vader" ? 80 : f.kind === "turret" ? 18 : 22;
+      const maxHp = f.maxHp;
       const lockedOn = Math.abs(f.x - trench!.x) < 1.6 && Math.abs(f.y - trench!.y) < 1.3 && f.z < 95 && f.z > 5;
       return f.kind === "vader" || f.hp < maxHp || lockedOn;
     })
     .map((f) => {
-      const maxHp = f.kind === "vader" ? 80 : f.kind === "turret" ? 18 : 22;
+      const maxHp = f.maxHp;
       const p = trenchView!.project(f.x, f.y + 1.15, -f.z, viewW, viewH);
       return { id: f.id, x: p.x, y: p.y, hp: f.hp, maxHp, boss: f.kind === "vader", visible: p.visible && f.z > 4 };
     })
@@ -275,12 +284,12 @@ function startAct(next: 1 | 2 | 3): void {
   const ep = getEpisode("ep4")!;
   const def = ep.acts[next - 1]!;
   if (next === 3) {
-    trench = new TrenchRun(Math.max(0, (net.room?.players.length ?? 1) - 1));
+    trench = new TrenchRun(Math.max(0, (net.room?.players.length ?? 1) - 1), save.difficulty);
     trenchView = new TrenchRenderer();
     trenchView.resize(window.innerWidth, window.innerHeight);
     show("trench");
   } else {
-    ground = new GroundMission(next, squad, def.banner, def.objective);
+    ground = new GroundMission(next, squad, def.banner, def.objective, save.difficulty);
     groundView = new GroundRenderer();
     groundView.resize(window.innerWidth, window.innerHeight);
     ground.aimProjector = (sx, sy, w, h) => groundView!.aim(sx, sy, w, h);

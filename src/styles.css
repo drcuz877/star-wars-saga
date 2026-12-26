@@ -90,6 +90,30 @@ button:hover:not(:disabled) { filter: brightness(1.08); }
 .badge.live { background: rgba(126,231,255,0.15); color: var(--cyan); }
 .badge.soon { background: rgba(255,255,255,0.08); color: #c9d0e0; }
 
+.difficulty-row {
+  display: flex; gap: 8px; flex-wrap: wrap; justify-content: center; align-items: center;
+  margin-top: 14px; width: 100%;
+}
+.diff-label { color: var(--muted); letter-spacing: 0.16em; font-size: 11px; font-weight: 800; }
+.diff-pill {
+  min-height: 44px; min-width: 112px; border-radius: 999px; padding: 10px 14px;
+  letter-spacing: 0.08em; font-size: 13px;
+}
+.diff-pill.on {
+  border-color: var(--gold); color: #1a1404;
+  background: linear-gradient(180deg, #ffe9a0, #d4af37);
+  box-shadow: 0 0 16px rgba(245, 215, 110, 0.28);
+}
+.diff-badge {
+  pointer-events: none; align-self: flex-start;
+  padding: 6px 10px; border-radius: 999px; font-size: 10px; font-weight: 800;
+  letter-spacing: 0.12em; color: var(--gold); white-space: nowrap;
+  background: rgba(6, 10, 20, 0.78); border: 1px solid rgba(245, 215, 110, 0.55);
+}
+.trench-diff {
+  position: absolute; left: 16px; top: max(52px, calc(env(safe-area-inset-top) + 44px));
+  color: var(--amber); border-color: rgba(255,191,74,0.55); z-index: 6;
+}
 .squad-pick { display: flex; gap: 8px; flex-wrap: wrap; justify-content: center; margin-top: 12px; }
 .pick {
   width: 92px; border-radius: 12px; border: 1px solid rgba(255,255,255,0.12); padding: 8px;
@@ -99,8 +123,8 @@ button:hover:not(:disabled) { filter: brightness(1.08); }
 .pick .dot { width: 42px; height: 42px; border-radius: 50%; margin: 0 auto 6px; display: grid; place-items: center; font-weight: 800; color: #081018; }
 
 .hud { position: absolute; inset: 0; pointer-events: none; }
-.hud-top { position: absolute; top: max(8px, env(safe-area-inset-top)); left: 8px; right: 88px; display: flex; justify-content: space-between; gap: 8px; align-items: flex-start; }
-.hud .portraits, .hud .banner, .hud .chip { background: rgba(6, 10, 20, 0.55); border-radius: 12px; padding: 4px 6px; }
+.hud-top { position: absolute; top: max(8px, env(safe-area-inset-top)); left: 8px; right: 148px; display: flex; justify-content: space-between; gap: 8px; align-items: flex-start; flex-wrap: wrap; }
+.hud .portraits, .hud .banner, .hud .chip, .hud .diff-badge { background: rgba(6, 10, 20, 0.55); border-radius: 12px; padding: 4px 6px; }
 .hud .mute-btn, .trench-hud .mute-btn { top: max(8px, env(safe-area-inset-top)); right: 8px; }
 .hud .view-btn, .trench-hud .view-btn { top: max(8px, env(safe-area-inset-top)); right: 96px; }
 .portraits { display: flex; gap: 8px; pointer-events: auto; }
@@ -222,7 +246,7 @@ input.code {
 
 .help { color: var(--muted); text-align: center; font-size: 13px; max-width: 640px; margin: 10px auto 0; }
 .lobby-actions .help { margin: 0; max-width: none; }
-.disclaimer { position: absolute; bottom: 8px; left: 0; right: 0; text-align: center; color: #6d7690; font-size: 11px; }
+.disclaimer { position: absolute; bottom: 8px; left: 0; right: 0; text-align: center; color: #6d7690; font-size: 11px; pointer-events: none; }
 
 @media (pointer: coarse), (max-width: 900px) {
   .stick { display: block; }
@@ -247,8 +271,15 @@ input.code {
 }
 
 @media (orientation: landscape) and (max-height: 500px) {
-  .hud-top { top: 6px; }
+  .screen { overflow: auto; padding-bottom: 28px; }
+  .brand h1 { font-size: clamp(22px, 6vh, 36px); }
+  .disclaimer { display: none; }
+  .difficulty-row { margin-top: 8px; }
+  .diff-pill { min-width: 96px; padding: 8px 10px; }
+  .hud-top { top: 6px; right: 168px; }
+  .hud .diff-badge { font-size: 9px; padding: 4px 7px; }
   .objective-banner { top: 42px; max-width: min(420px, 52vw); font-size: 12px; padding: 6px 10px; }
+  .hud-top .diff-badge { font-size: 9px; padding: 4px 8px; }
   .assist-btn { bottom: 108px; }
   .abilities { bottom: 10px; }
   .touch-actions { right: 168px; bottom: 14px; }
@@ -262,6 +293,7 @@ input.code {
 @media (orientation: portrait) and (max-width: 700px) {
   .hud-top { flex-wrap: wrap; right: 8px; top: 52px; }
   .objective-banner { top: max(108px, calc(env(safe-area-inset-top) + 96px)); }
+  .trench-diff { top: max(78px, calc(env(safe-area-inset-top) + 70px)); }
   .banner { order: -1; width: 100%; padding-right: 0; }
   .chip { order: 3; }
   .abilities { right: 8px; bottom: 168px; }

@@ -1,4 +1,6 @@
 import { audio } from "../audio";
+import { tuneFor, type DifficultyTune } from "../data/difficulty";
+import type { Difficulty } from "../data/types";
 import type { InputState } from "../input";
 import { clamp, dist, rand } from "./math";
 
@@ -15,6 +17,7 @@ export interface TrenchHud {
   lost: boolean;
   message: string;
   objectiveLine: string;
+  difficulty: string;
 }
 
 interface Bolt {
@@ -32,6 +35,7 @@ interface Foe {
   y: number;
   z: number;
   hp: number;
+  maxHp: number;
   kind: "tie" | "vader" | "turret";
   cd: number;
 }
@@ -68,8 +72,12 @@ export class TrenchRun {
   foes: Foe[] = [];
   sparks: Spark[] = [];
   wingmen: { x: number; y: number }[] = [];
+  difficulty: Difficulty;
+  tune: DifficultyTune;
 
-  constructor(wingmanCount = 0) {
+  constructor(wingmanCount = 0, difficulty: Difficulty = "knight") {
+    this.difficulty = difficulty;
+    this.tune = tuneFor(difficulty);
     for (let i = 0; i < 8; i++) this.spawnTurret();
     for (let i = 0; i < 3; i++) this.spawnTie(false);
     for (let i = 0; i < wingmanCount; i++) this.wingmen.push({ x: (i - 0.5) * 1.4, y: 0.4 });
@@ -77,26 +85,30 @@ export class TrenchRun {
 
   private spawnTurret(): void {
     const side = Math.random() < 0.5 ? -1 : 1;
+    const hp = Math.round(18 * this.tune.trenchHp);
     this.foes.push({
       id: `turret-${Math.random().toString(36).slice(2, 8)}`,
       x: side * 3.4,
       y: rand(-0.4, 1.1),
       z: rand(40, 160),
-      hp: 18,
+      hp,
+      maxHp: hp,
       kind: "turret",
-      cd: rand(0.4, 1.4),
+      cd: rand(0.4, 1.4) * this.tune.trenchFireRate,
     });
   }
 
   private spawnTie(vader: boolean): void {
+    const hp = Math.round((vader ? 80 : 22) * this.tune.trenchHp);
     this.foes.push({
       id: `${vader ? "vader" : "tie"}-${Math.random().toString(36).slice(2, 8)}`,
       x: rand(-2.2, 2.2),
       y: rand(-1.4, 0.6),
       z: rand(48, 120),
-      hp: vader ? 80 : 22,
+      hp,
+      maxHp: hp,
       kind: vader ? "vader" : "tie",
-      cd: rand(0.3, 1),
+      cd: rand(0.3, 1) * this.tune.trenchFireRate,
     });
     audio.tie();
   }
@@ -153,10 +165,10 @@ export class TrenchRun {
           vz: -55,
           team: "empire",
         });
-        f.cd = f.kind === "vader" ? 0.45 : 0.9;
+        f.cd = (f.kind === "vader" ? 0.45 : 0.9) * this.tune.trenchFireRate;
       }
       if (f.z < 3 && f.kind !== "turret" && dist(f.x, f.y, this.x, this.y) < 0.9) {
-        this.shield -= 16;
+        this.shield -= 16 * this.tune.trenchDamage;
         f.hp = 0;
         audio.explosion();
       }
@@ -183,7 +195,7 @@ export class TrenchRun {
           audio.explosion();
         }
       } else if (b.z < 5 && b.z > 1 && dist(b.x, b.y, this.x, this.y) < 0.7) {
-        this.shield -= 8;
+        this.shield -= 8 * this.tune.trenchDamage;
         b.z = -10;
         audio.clash();
       }
@@ -207,6 +219,7 @@ export class TrenchRun {
       this.vaderSpawned = true;
       this.message = "VADER'S TIE ADVANCED INBOUND";
     }
+    if (this.shield < 100) this.shield = Math.min(100, this.shield + this.tune.trenchRegen * dt);
     if (this.shield <= 0) {
       this.lost = true;
       this.message = "X-WING DESTROYED";
@@ -230,6 +243,7 @@ export class TrenchRun {
       won: this.won,
       lost: this.lost,
       message: this.message,
+      difficulty: this.tune.short,
       objectiveLine: this.locked
         ? "Locked on — fire a proton torpedo"
         : this.distance < 2200

@@ -1,6 +1,7 @@
 import { CHARACTERS, ROSTER } from "./data/characters";
+import { DIFFICULTIES, DIFFICULTY_TUNING } from "./data/difficulty";
 import { EPISODES } from "./data/episodes";
-import type { CharacterId, SaveData } from "./data/types";
+import type { CharacterId, Difficulty, SaveData } from "./data/types";
 import type { GroundHud } from "./game/ground";
 import type { TrenchHud } from "./game/trench";
 import type { RoomSnapshot } from "./net";
@@ -28,6 +29,17 @@ function escapeHtml(value: unknown): string {
 
 function portraitFace(id: CharacterId): string {
   return portraitMarkup(id);
+}
+
+function renderDifficultyPicker(current: Difficulty): string {
+  const pills = DIFFICULTIES.map((id) => {
+    const on = current === id;
+    return `<button class="diff-pill ${on ? "on" : ""}" data-action="difficulty" data-difficulty="${id}">${DIFFICULTY_TUNING[id].label}</button>`;
+  }).join("");
+  return `<div class="difficulty-row" role="group" aria-label="Difficulty">
+      <span class="diff-label">DIFFICULTY</span>
+      ${pills}
+    </div>`;
 }
 
 export function renderTitle(muted: boolean): string {
@@ -67,11 +79,12 @@ export function renderHub(save: SaveData): string {
         <button class="ghost" data-action="title">BACK</button>
         <button data-action="freeplay" ${save.freePlayUnlocked ? "" : "disabled"}>FREE PLAY REMIX</button>
       </div>
+      ${renderDifficultyPicker(save.difficulty)}
       <div class="episode-grid">${cards}</div>
     </section>`;
 }
 
-export function renderBrief(squad: CharacterId[]): string {
+export function renderBrief(squad: CharacterId[], difficulty: Difficulty): string {
   const picks = ROSTER.map((id) => {
     const on = squad.includes(id);
     return `<button class="pick ${on ? "on" : ""}" data-action="toggle-squad" data-id="${id}">
@@ -82,6 +95,7 @@ export function renderBrief(squad: CharacterId[]): string {
     <section class="screen">
       <div class="brand"><p>EPISODE IV</p><h1>A NEW HOPE</h1></div>
       <p class="help">Pick a squad of four. Swap anytime with portraits, 1–4, or Tab. Acts: Hangar Bay 327, Detention Block AA-23, Trench Run.</p>
+      ${renderDifficultyPicker(difficulty)}
       <div class="squad-pick">${picks}</div>
       <div class="menu-row">
         <button class="ghost" data-action="hub">BACK</button>
@@ -98,6 +112,7 @@ export function renderFreePlay(save: SaveData, act: number, hero: CharacterId): 
     <section class="screen">
       <div class="brand"><p>FREE PLAY REMIX</p><h1>ANY ACT, ANY HERO</h1></div>
       <p class="help">${save.freePlayUnlocked ? "Replay a single act with your chosen lead. The rest of the squad fills from the Episode IV roster." : "Complete Episode IV to unlock Free Play."}</p>
+      ${renderDifficultyPicker(save.difficulty)}
       <div class="menu-row">
         <button data-action="free-act" data-act="1">ACT 1 HANGAR</button>
         <button data-action="free-act" data-act="2">ACT 2 DETENTION</button>
@@ -182,6 +197,7 @@ export function renderGroundHud(hud: GroundHud, muted: boolean): string {
         <div class="portraits">${portraits}</div>
         <div class="banner"><div class="act">${escapeHtml(hud.banner)}</div><div class="obj">${escapeHtml(hud.objectiveLine || hud.objective)}</div></div>
         <div class="chip">${escapeHtml(hud.counter)}</div>
+        <div class="diff-badge">${escapeHtml(hud.difficulty)}</div>
       </div>
       <div class="objective-banner">${escapeHtml(hud.objectiveLine || hud.objective)}</div>
       <div class="stick" data-stick><div class="knob" data-knob></div></div>
@@ -207,6 +223,8 @@ export function patchGroundHud(root: HTMLElement, hud: GroundHud, muted: boolean
   if (obj) obj.textContent = hud.objectiveLine || hud.objective;
   if (line) line.textContent = hud.objectiveLine || hud.objective;
   if (chip) chip.textContent = hud.counter;
+  const badge = host.querySelector(".diff-badge");
+  if (badge) badge.textContent = hud.difficulty;
   hud.portraits.forEach((p, i) => {
     const btn = host.querySelector<HTMLElement>(`.portrait[data-swap="${i}"]`);
     if (!btn) return;
@@ -271,6 +289,7 @@ export function renderTrenchHud(hud: TrenchHud, muted: boolean): string {
       <button class="view-btn" data-action="reset-view">View</button>
       <div class="enemy-hp-layer" data-hp-layer></div>
       <div class="tl">MISSION: TRENCH RUN<br/>TARGET: DEATH STAR</div>
+      <div class="diff-badge trench-diff">${escapeHtml(hud.difficulty)}</div>
       <div class="objective-banner">${escapeHtml(hud.objectiveLine)}</div>
       <div class="tc"><div class="compass"><i style="left:${50 + hud.heading}%"></i></div></div>
       <div class="tr">SCORE ${hud.score.toString().padStart(6, "0")}<br/>TIME ${mm}:${ss}</div>
@@ -329,6 +348,8 @@ export function patchTrenchHud(root: HTMLElement, hud: TrenchHud, muted: boolean
   if (mute) mute.textContent = muted ? "MUTED" : "SOUND";
   const line = host.querySelector(".objective-banner");
   if (line) line.textContent = hud.objectiveLine;
+  const badge = host.querySelector(".diff-badge");
+  if (badge) badge.textContent = hud.difficulty;
   const score = host.querySelector(".tr");
   if (score) {
     const mm = Math.floor(hud.time / 60).toString().padStart(2, "0");

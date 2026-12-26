@@ -1,5 +1,6 @@
 import { CHARACTERS } from "../data/characters";
-import type { CharacterId } from "../data/types";
+import { tuneFor, type DifficultyTune } from "../data/difficulty";
+import type { CharacterId, Difficulty } from "../data/types";
 import { audio } from "../audio";
 import type { InputState } from "../input";
 import { clamp, dist, norm, rand } from "./math";
@@ -20,6 +21,7 @@ export interface GroundHud {
   assist: { label: string; swap: number; ability: number } | null;
   waypoint: { x: number; y: number } | null;
   lock: { x: number; y: number } | null;
+  difficulty: string;
 }
 
 export interface Actor {
@@ -112,13 +114,19 @@ export class GroundMission {
   lockId: string | null = null;
   lockT = 0;
   guestInput: InputState | null = null;
+  difficulty: Difficulty;
+  tune: DifficultyTune;
+  vaderSpawned = false;
+  guestPilot = false;
 
-  constructor(act: 1 | 2, squad: CharacterId[], banner: string, objective: string) {
+  constructor(act: 1 | 2, squad: CharacterId[], banner: string, objective: string, difficulty: Difficulty = "knight") {
     this.act = act;
     this.squad = squad.slice(0, 4);
     while (this.squad.length < 4) this.squad.push("luke");
     this.banner = banner;
     this.objective = objective;
+    this.difficulty = difficulty;
+    this.tune = tuneFor(difficulty);
     this.buildMap();
     this.spawnSquad();
     this.spawnStartEnemies();
@@ -183,8 +191,8 @@ export class GroundMission {
         team: "rebel",
         kind: "hero",
         charId: id,
-        x: sx + (i % 2) * 1.15,
-        y: sy + Math.floor(i / 2) * 1.15,
+        x: sx + (i % 2) * 2.6,
+        y: sy + Math.floor(i / 2) * 2.6,
         hp: def.maxHp,
         maxHp: def.maxHp,
         r: def.radius / TILE,
@@ -238,6 +246,7 @@ export class GroundMission {
   }
 
   private spawnWave(troopers: number, officers: number): void {
+    if (this.wave > 0) this.recoverSquad();
     for (let i = 0; i < troopers; i++) this.spawnEnemy("trooper");
     for (let i = 0; i < officers; i++) this.spawnEnemy("officer");
     this.wave += 1;
@@ -250,7 +259,9 @@ export class GroundMission {
       x = rand(8, this.w - 4);
       y = rand(3, this.h - 3);
     }
-    const hp = kind === "vader" ? 520 : kind === "officer" ? 55 : 42;
+    const baseHp = kind === "vader" ? 520 : kind === "officer" ? 55 : 42;
+    const hp = Math.round(baseHp * this.tune.enemyHp);
+    const baseSpeed = kind === "vader" ? 3.4 * this.tune.vaderSpeed : kind === "officer" ? 2.6 : 3.1;
     this.actors.push({
       id: `${kind}-${Math.random().toString(36).slice(2, 7)}`,
       team: "empire",
@@ -260,7 +271,7 @@ export class GroundMission {
       hp,
       maxHp: hp,
       r: kind === "vader" ? 0.5 : 0.4,
-      speed: kind === "vader" ? 3.4 : kind === "officer" ? 2.6 : 3.1,
+      speed: baseSpeed,
       facing: Math.PI,
       cd: [0, 0, 0, 0],
       stun: 0,
@@ -334,6 +345,7 @@ export class GroundMission {
     const guest = this.guestInput;
     this.guestInput = null;
     const partner = this.actors.find((a) => a.id === "p1");
+    this.guestPilot = Boolean(guest && partner && !partner.down);
     if (guest && partner && !partner.down) {
       this.controlHero(partner, guest, dt, viewW, viewH);
       if (guest.ability !== null) this.cast(partner, guest.ability);
@@ -350,6 +362,7 @@ export class GroundMission {
       if (a.kind === "hero" && !a.controlled && !a.down && !(guest && a.id === "p1")) this.aiHero(a, dt);
       if (a.team === "empire" && !a.down) this.aiEnemy(a, dt);
     }
+    this.separateSquad(dt);
 
     this.updateShots(dt);
     this.updateTerminals(dt);
@@ -467,30 +480,139 @@ export class GroundMission {
     return best;
   }
 
+  private heroSlot(a: Actor): number {
+    const slot = Number(a.id.slice(1));
+    return Number.isFinite(slot) ? slot : 0;
+  }
+
+  private weaponRole(a: Actor): "melee" | "ranged" | "droid" {
+    const weapon = a.charId ? CHARACTERS[a.charId].weapon : "blaster";
+    if (weapon === "saber") return "melee";
+    if (weapon === "droid") return "droid";
+    return "ranged";
+  }
+
+  private nearestMeleeThreat(a: Actor): Actor | undefined {
+    let best: Actor | undefined;
+    let bestD = 999;
+    for (const e of this.actors) {
+      if (e.team === a.team || e.down || e.kind === "leia") continue;
+      if (e.kind !== "vader" && e.kind !== "trooper") continue;
+      const d = dist(a.x, a.y, e.x, e.y);
+      if (d < bestD) {
+        bestD = d;
+        best = e;
+      }
+    }
+    return best ?? this.nearestEnemy(a);
+  }
+
+  private moveToward(a: Actor, tx: number, ty: number, dt: number, pace = 0.92): void {
+    const d = dist(a.x, a.y, tx, ty);
+    if (d < 0.28) return;
+    const n = norm(tx - a.x, ty - a.y);
+    this.tryMove(a, n.x * a.speed * pace * dt, n.y * a.speed * pace * dt);
+  }
+
+  private separateSquad(dt: number): void {
+    const heroes = this.actors.filter((h) => h.kind === "hero" && !h.down);
+    const minSep = 2.5;
+    for (const a of heroes) {
+      if (a.controlled || (this.guestPilot && a.id === "p1")) continue;
+      let sx = 0;
+      let sy = 0;
+      for (const other of heroes) {
+        if (other === a) continue;
+        const d = dist(a.x, a.y, other.x, other.y);
+        if (d >= minSep) continue;
+        if (d < 0.04) {
+          sx += Math.cos(this.heroSlot(a) * 1.7);
+          sy += Math.sin(this.heroSlot(a) * 1.7);
+          continue;
+        }
+        const n = norm(a.x - other.x, a.y - other.y);
+        const push = (minSep - d) / minSep;
+        sx += n.x * push * (other.controlled ? 1.35 : 1);
+        sy += n.y * push * (other.controlled ? 1.35 : 1);
+      }
+      if (sx === 0 && sy === 0) continue;
+      const n = norm(sx, sy);
+      this.tryMove(a, n.x * a.speed * 1.25 * dt, n.y * a.speed * 1.25 * dt);
+    }
+  }
+
   private aiHero(a: Actor, dt: number): void {
     const leader = this.hero();
-    const slot = Number(a.id.slice(1));
-    const ox = Math.cos(this.time * 0.7 + slot) * 1.3 - 1.1;
-    const oy = Math.sin(this.time * 0.7 + slot) * 1.1 + (slot - 1.5) * 0.45;
-    const tx = leader.x + ox;
-    const ty = leader.y + oy;
-    const d = dist(a.x, a.y, tx, ty);
-    if (d > 0.4) {
-      const n = norm(tx - a.x, ty - a.y);
-      this.tryMove(a, n.x * a.speed * 0.92 * dt, n.y * a.speed * 0.92 * dt);
-    }
-    const threat = this.shots.find((s) => s.team === "empire" && dist(s.x, s.y, a.x, a.y) < 1.4);
-    if (threat) {
-      this.tryMove(a, -threat.vy * dt * 2.2, threat.vx * dt * 2.2);
-    }
+    const slot = this.heroSlot(a);
+    const role = this.weaponRole(a);
     const enemy = this.nearestEnemy(a);
-    if (enemy && dist(a.x, a.y, enemy.x, enemy.y) < 9) {
+    const threat = this.nearestMeleeThreat(a);
+    const vader = this.actors.find((e) => e.kind === "vader" && !e.down);
+    const fight = enemy && dist(a.x, a.y, enemy.x, enemy.y) < 11;
+
+    if (role === "droid") {
+      const term = this.terminals.find((t) => !t.done);
+      const slicing = Boolean(term && dist(a.x, a.y, term.x + 0.5, term.y + 0.5) < 2.4);
+      if (term && (!threat || dist(a.x, a.y, threat.x, threat.y) > 3.4 || slicing)) {
+        this.moveToward(a, term.x + 0.5, term.y + 0.5, dt, 0.95);
+        if (dist(a.x, a.y, term.x + 0.5, term.y + 0.5) < 2.2) this.cast(a, 0);
+      } else if (threat) {
+        const safe = 4.8;
+        const d = dist(a.x, a.y, threat.x, threat.y);
+        if (d < safe) {
+          const n = norm(a.x - threat.x, a.y - threat.y);
+          this.tryMove(a, n.x * a.speed * dt, n.y * a.speed * dt);
+        } else {
+          const ang = Math.atan2(leader.y - threat.y, leader.x - threat.x) + (slot - 1.5) * 0.7;
+          this.moveToward(a, threat.x + Math.cos(ang) * 5.1, threat.y + Math.sin(ang) * 5.1, dt, 0.86);
+        }
+      } else {
+        const leash = 3.1 + slot * 0.45;
+        const ang = slot * 1.45 + 0.4;
+        this.moveToward(a, leader.x + Math.cos(ang) * leash, leader.y + Math.sin(ang) * leash, dt, 0.84);
+      }
+    } else if (fight && enemy) {
+      if (role === "melee") {
+        const flank = slot % 2 === 0 ? 1 : -1;
+        const base = Math.atan2(enemy.y - leader.y, enemy.x - leader.x);
+        const ang = base + flank * (1.05 + slot * 0.12);
+        const stand = enemy.kind === "vader" ? 1.55 : 1.35;
+        this.moveToward(a, enemy.x + Math.cos(ang) * stand, enemy.y + Math.sin(ang) * stand, dt, 0.96);
+      } else {
+        const prefer = 3.6 + (slot % 3) * 0.55;
+        const spread = Math.atan2(leader.y - enemy.y, leader.x - enemy.x) + (slot - 1.5) * 0.92;
+        let tx = enemy.x + Math.cos(spread) * prefer;
+        let ty = enemy.y + Math.sin(spread) * prefer;
+        if (vader && dist(a.x, a.y, vader.x, vader.y) < 3.3) {
+          const n = norm(a.x - vader.x, a.y - vader.y);
+          tx = a.x + n.x * 2.4;
+          ty = a.y + n.y * 2.4;
+        } else {
+          const dEnemy = dist(a.x, a.y, enemy.x, enemy.y);
+          if (dEnemy < 3.4) {
+            const n = norm(a.x - enemy.x, a.y - enemy.y);
+            tx = a.x + n.x * 1.8 - n.y * 0.8;
+            ty = a.y + n.y * 1.8 + n.x * 0.8;
+          }
+        }
+        this.moveToward(a, tx, ty, dt, 0.94);
+      }
+    } else {
+      const leash = 2.7 + slot * 0.55;
+      const ang = slot * 1.55 + this.time * 0.12;
+      const holdX = leader.x + Math.cos(ang) * leash;
+      const holdY = leader.y + Math.sin(ang) * leash;
+      const dLeader = dist(a.x, a.y, leader.x, leader.y);
+      if (dLeader < 2.3 || dLeader > leash + 1.6) this.moveToward(a, holdX, holdY, dt, 0.88);
+    }
+
+    const incoming = this.shots.find((s) => s.team === "empire" && dist(s.x, s.y, a.x, a.y) < 1.4);
+    if (incoming) this.tryMove(a, -incoming.vy * dt * 2.2, incoming.vx * dt * 2.2);
+
+    if (enemy && dist(a.x, a.y, enemy.x, enemy.y) < 9.5) {
       a.facing = Math.atan2(enemy.y - a.y, enemy.x - a.x);
-      if (a.attackCd <= 0) this.basicAttack(a, null, 0, 0);
-      if (a.charId === "r2" || a.charId === "c3po") {
-        const term = this.terminals.find((t) => !t.done && dist(a.x, a.y, t.x + 0.5, t.y + 0.5) < 2.2);
-        if (term) this.cast(a, 0);
-      } else if (a.cd[2]! <= 0 && Math.random() < 0.01) this.cast(a, 2);
+      if (a.attackCd <= 0 && role !== "droid") this.basicAttack(a, null, 0, 0);
+      if (role !== "droid" && a.cd[2]! <= 0 && Math.random() < 0.01) this.cast(a, 2);
     }
   }
 
@@ -508,17 +630,20 @@ export class GroundMission {
     const inSmoke = this.smoke.some((s) => dist(s.x, s.y, a.x, a.y) < 2.4);
     if (inSmoke && a.kind !== "vader") return;
     if (a.kind === "vader") {
-      if (d > 1.1) {
+      const reach = this.difficulty === "master" ? 1.28 : 1.1;
+      if (d > reach) {
         const n = norm(target.x - a.x, target.y - a.y);
-        this.tryMove(a, n.x * a.speed * dt, n.y * a.speed * dt);
+        const chase = this.difficulty === "master" ? 1.08 : 1;
+        this.tryMove(a, n.x * a.speed * chase * dt, n.y * a.speed * chase * dt);
       } else if (a.attackCd <= 0) {
         this.hurt(target, 10, a);
-        a.attackCd = 0.85;
+        a.attackCd = 0.85 * this.tune.vaderMeleeCd;
         audio.clash();
         this.burst(target.x, target.y, "#ff4d5a", "spark");
       }
-      if (a.attackCd <= 0.05 && Math.random() < 0.01) {
-        this.forcePush(a, 3.2, 10);
+      const pushChance = this.difficulty === "master" ? 0.02 : this.difficulty === "padawan" ? 0.005 : 0.01;
+      if (a.attackCd <= 0.05 && Math.random() < pushChance) {
+        this.forcePush(a, this.difficulty === "master" ? 3.6 : 3.2, 10);
       }
       return;
     }
@@ -529,7 +654,7 @@ export class GroundMission {
     else this.tryMove(a, -n.y * a.speed * 0.6 * dt, n.x * a.speed * 0.6 * dt);
     if (a.attackCd <= 0 && d < 10) {
       this.fire(a, target.x, target.y, a.kind === "officer" ? 5 : 6, "#ff4d4d", true);
-      a.attackCd = a.kind === "officer" ? 1.45 : 1.25;
+      a.attackCd = (a.kind === "officer" ? 1.45 : 1.25) * this.tune.fireRate;
       audio.blaster();
     }
   }
@@ -757,7 +882,7 @@ export class GroundMission {
             this.burst(a.x, a.y, "#ffffff", "spark");
             continue;
           }
-          this.hurt(a, s.dmg, null);
+          this.hurt(a, s.dmg, null, s.team === "empire");
           s.life = 0;
           this.burst(s.x, s.y, s.color, "spark");
         }
@@ -766,15 +891,25 @@ export class GroundMission {
     this.shots = this.shots.filter((s) => s.life > 0);
   }
 
-  private hurt(a: Actor, dmg: number, _src: Actor | null): void {
-    if (a.invuln > 0 || a.down) return;
-    let left = dmg;
+  private hurt(a: Actor, dmg: number, src: Actor | null, empireHit = false): void {
+    if (a.down) return;
+    if (a.invuln > 0) return;
+    let amount = dmg;
+    const hostile = empireHit || (src !== null && src.team === "empire" && a.team === "rebel");
+    if (a.kind === "hero" && hostile) {
+      const vaderHit = src?.kind === "vader";
+      amount *= vaderHit ? this.tune.vaderDamage : this.tune.enemyDamage;
+      const aiBuddy = !a.controlled && !(this.guestPilot && a.id === "p1");
+      if (aiBuddy) amount *= 0.55;
+    }
+    let left = amount;
     if (a.shield > 0) {
       const use = Math.min(a.shield, left);
       a.shield -= use;
       left -= use;
     }
     a.hp -= left;
+    if (a.kind === "hero" && hostile) a.invuln = Math.max(a.invuln, 0.35);
     if (a.hp <= 0) {
       a.hp = 0;
       a.down = true;
@@ -786,7 +921,7 @@ export class GroundMission {
   private explode(x: number, y: number, r: number, dmg: number): void {
     for (const e of this.actors) {
       if (e.down || e.kind === "leia") continue;
-      if (dist(x, y, e.x, e.y) < r) this.hurt(e, dmg, null);
+      if (dist(x, y, e.x, e.y) < r) this.hurt(e, dmg, null, false);
     }
     this.burst(x, y, "#ffb347", "boom");
     audio.explosion();
@@ -822,16 +957,18 @@ export class GroundMission {
         audio.alarm();
       }
       const sliced = this.terminals.every((t) => t.done);
-      if (sliced && !this.actors.some((a) => a.kind === "vader" && !a.down) && this.vaderHold === 0) {
+      if (sliced && !this.vaderSpawned) {
+        this.recoverSquad();
         this.spawnEnemy("vader");
+        this.vaderSpawned = true;
         this.vaderHold = 18;
         this.message = "DARTH VADER HAS ARRIVED";
         audio.alarm();
       }
       if (this.vaderHold > 0) {
         this.vaderHold -= dt;
-        const vader = this.actors.find((a) => a.kind === "vader");
-        if (vader && vader.down) this.vaderHold = 0;
+        const livingVader = this.actors.some((a) => a.kind === "vader" && !a.down);
+        if (!livingVader) this.vaderHold = 0;
         if (this.vaderHold <= 0) {
           this.doorOpen = true;
           this.message = "TRACTOR BEAM DOWN — REACH THE CORRIDOR";
@@ -928,7 +1065,16 @@ export class GroundMission {
       assist: guide.assist,
       waypoint: guide.waypoint,
       lock: lock ? { x: lock.x, y: lock.y } : null,
+      difficulty: this.tune.short,
     };
+  }
+
+  private recoverSquad(): void {
+    for (const h of this.actors) {
+      if (h.kind !== "hero" || h.down) continue;
+      h.hp = Math.min(h.maxHp, h.hp + this.tune.heroRegen);
+      h.shield = Math.max(h.shield, this.difficulty === "padawan" ? 16 : this.difficulty === "master" ? 6 : 10);
+    }
   }
 
   missionGuide(): {
@@ -1026,9 +1172,11 @@ export class GroundMission {
       doorOpen: this.doorOpen,
       leiaRescued: this.leiaRescued,
       vaderHold: this.vaderHold,
+      vaderSpawned: this.vaderSpawned,
       won: this.won,
       lost: this.lost,
       active: this.active,
+      difficulty: this.difficulty,
     };
   }
 
@@ -1039,6 +1187,7 @@ export class GroundMission {
     doorOpen: boolean;
     leiaRescued: boolean;
     vaderHold: number;
+    vaderSpawned?: boolean;
     won: boolean;
     lost: boolean;
   }): void {
@@ -1048,6 +1197,7 @@ export class GroundMission {
     this.doorOpen = data.doorOpen;
     this.leiaRescued = data.leiaRescued;
     this.vaderHold = data.vaderHold;
+    if (typeof data.vaderSpawned === "boolean") this.vaderSpawned = data.vaderSpawned;
     this.won = data.won;
     this.lost = data.lost;
   }
