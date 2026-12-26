@@ -27,6 +27,7 @@ interface Bolt {
 }
 
 interface Foe {
+  id: string;
   x: number;
   y: number;
   z: number;
@@ -77,6 +78,7 @@ export class TrenchRun {
   private spawnTurret(): void {
     const side = Math.random() < 0.5 ? -1 : 1;
     this.foes.push({
+      id: `turret-${Math.random().toString(36).slice(2, 8)}`,
       x: side * 3.4,
       y: rand(-0.4, 1.1),
       z: rand(40, 160),
@@ -88,6 +90,7 @@ export class TrenchRun {
 
   private spawnTie(vader: boolean): void {
     this.foes.push({
+      id: `${vader ? "vader" : "tie"}-${Math.random().toString(36).slice(2, 8)}`,
       x: rand(-2.2, 2.2),
       y: rand(-1.4, 0.6),
       z: rand(48, 120),

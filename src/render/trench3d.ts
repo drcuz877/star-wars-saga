@@ -28,6 +28,15 @@ export class TrenchRenderer {
     this.scene.fog = new THREE.Fog("#070b16", 96, 280);
   }
 
+  project(x: number, y: number, z: number, viewW: number, viewH: number): { x: number; y: number; visible: boolean } {
+    const v = new THREE.Vector3(x, y, z).project(this.camera);
+    return {
+      x: (v.x * 0.5 + 0.5) * viewW,
+      y: (-v.y * 0.5 + 0.5) * viewH,
+      visible: v.z > -1 && v.z < 1,
+    };
+  }
+
   resize(w: number, h: number): void {
     this.camera.aspect = w / Math.max(1, h);
     const portrait = w < h;

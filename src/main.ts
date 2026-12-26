@@ -23,6 +23,7 @@ import {
   renderTrenchHud,
   patchGroundHud,
   patchTrenchHud,
+  syncEnemyBars,
   type Screen,
 } from "./ui";
 
@@ -59,15 +60,32 @@ if (!webglOk) {
   ui.innerHTML = `<section class="screen"><div class="brand"><h1>WEBGL REQUIRED</h1></div><p class="help">This 3D saga needs WebGL. Try a current desktop or mobile browser.</p></section>`;
 }
 
+function viewportSize(): { w: number; h: number } {
+  const vv = window.visualViewport;
+  return {
+    w: Math.max(1, Math.round(vv?.width ?? window.innerWidth)),
+    h: Math.max(1, Math.round(vv?.height ?? window.innerHeight)),
+  };
+}
+
 function resize(): void {
+  const { w, h } = viewportSize();
   gl?.resize();
-  const w = window.innerWidth;
-  const h = window.innerHeight;
   menu?.resize(w, h);
   groundView?.resize(w, h);
   trenchView?.resize(w, h);
 }
+
+function resetView(): void {
+  window.scrollTo(0, 0);
+  input.reset();
+  resize();
+  if (ground && groundView) groundView.snapToHero(ground);
+}
 window.addEventListener("resize", resize);
+window.visualViewport?.addEventListener("resize", resize);
+window.addEventListener("gesturestart", (e) => e.preventDefault());
+window.addEventListener("dblclick", (e) => e.preventDefault());
 resize();
 
 function show(next: Screen): void {
@@ -95,6 +113,10 @@ ui.addEventListener("click", (e) => {
   audio.unlock();
   audio.ui();
   const action = t.dataset.action;
+  if (action === "reset-view") {
+    resetView();
+    return;
+  }
   if (action === "mute") {
     save = { ...save, muted: !save.muted };
     writeSave(save);
@@ -206,6 +228,38 @@ net.on((msg) => {
   }
 });
 
+function syncGroundBars(viewW: number, viewH: number): void {
+  if (!ground || !groundView) return;
+  const lockId = ground.lockId;
+  const bars = ground.actors
+    .filter((a) => a.team === "empire" && !a.down)
+    .filter((a) => a.kind === "vader" || a.hp < a.maxHp || a.id === lockId)
+    .map((a) => {
+      const head = a.kind === "vader" ? 3.15 : 2.45;
+      const p = groundView!.project(a.x, head, a.y, viewW, viewH);
+      return { id: a.id, x: p.x, y: p.y, hp: a.hp, maxHp: a.maxHp, boss: a.kind === "vader", visible: p.visible };
+    })
+    .filter((b) => b.visible);
+  syncEnemyBars(ui, bars);
+}
+
+function syncTrenchBars(viewW: number, viewH: number): void {
+  if (!trench || !trenchView) return;
+  const bars = trench.foes
+    .filter((f) => {
+      const maxHp = f.kind === "vader" ? 80 : f.kind === "turret" ? 18 : 22;
+      const lockedOn = Math.abs(f.x - trench!.x) < 1.6 && Math.abs(f.y - trench!.y) < 1.3 && f.z < 95 && f.z > 5;
+      return f.kind === "vader" || f.hp < maxHp || lockedOn;
+    })
+    .map((f) => {
+      const maxHp = f.kind === "vader" ? 80 : f.kind === "turret" ? 18 : 22;
+      const p = trenchView!.project(f.x, f.y + 1.15, -f.z, viewW, viewH);
+      return { id: f.id, x: p.x, y: p.y, hp: f.hp, maxHp, boss: f.kind === "vader", visible: p.visible && f.z > 4 };
+    })
+    .filter((b) => b.visible);
+  syncEnemyBars(ui, bars);
+}
+
 function disposeViews(): void {
   groundView?.dispose();
   trenchView?.dispose();
@@ -282,8 +336,7 @@ function loop(now: number): void {
     paintUi();
   }
 
-  const w = window.innerWidth;
-  const h = window.innerHeight;
+  const { w, h } = viewportSize();
 
   if (screen === "ground" && ground && groundView) {
     if (net.role === "guest") {
@@ -297,6 +350,7 @@ function loop(now: number): void {
     }
     groundView.sync(ground, dt);
     gl.render(groundView.scene, groundView.camera);
+    syncGroundBars(w, h);
     hudAcc += dt;
     if (hudAcc > 0.12) {
       hudAcc = 0;
@@ -314,6 +368,7 @@ function loop(now: number): void {
     }
     trenchView.sync(trench, dt);
     gl.render(trenchView.scene, trenchView.camera);
+    syncTrenchBars(w, h);
     hudAcc += dt;
     if (hudAcc > 0.1) {
       hudAcc = 0;

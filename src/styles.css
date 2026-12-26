@@ -11,11 +11,13 @@
   font-family: "Trebuchet MS", "Segoe UI", sans-serif;
 }
 
-* { box-sizing: border-box; -webkit-tap-highlight-color: transparent; -webkit-user-select: none; user-select: none; }
-html, body, #app { margin: 0; width: 100%; height: 100%; overflow: hidden; background: var(--bg); color: var(--text); touch-action: none; }
-#game { position: absolute; inset: 0; width: 100%; height: 100%; display: block; touch-action: none; -webkit-user-select: none; user-select: none; }
+* { box-sizing: border-box; -webkit-tap-highlight-color: transparent; -webkit-touch-callout: none; -webkit-user-select: none; user-select: none; }
+html, body, #app { margin: 0; width: 100%; height: 100%; overflow: hidden; background: var(--bg); color: var(--text); touch-action: none; -webkit-touch-callout: none; }
+#game { position: absolute; inset: 0; width: 100%; height: 100%; display: block; touch-action: none; -webkit-touch-callout: none; -webkit-user-select: none; user-select: none; }
 #ui { position: absolute; inset: 0; pointer-events: none; }
-#ui .interactive, #ui button, #ui input, #ui .card, #ui .portrait, #ui .ability, #ui .stick, #ui .touch-btn { pointer-events: auto; }
+#ui .interactive, #ui button, #ui input, #ui .card, #ui .portrait, #ui .ability, #ui .stick, #ui .touch-btn, #ui .view-btn {
+  pointer-events: auto; touch-action: none; -webkit-touch-callout: none; -webkit-user-select: none; user-select: none;
+}
 
 .screen {
   position: absolute; inset: 0; display: flex; flex-direction: column;
@@ -49,6 +51,22 @@ button:disabled { opacity: 0.45; cursor: not-allowed; }
 button:hover:not(:disabled) { filter: brightness(1.08); }
 
 .mute-btn { position: absolute; top: max(12px, env(safe-area-inset-top)); right: 12px; z-index: 8; pointer-events: auto; }
+.view-btn {
+  position: absolute; top: max(12px, env(safe-area-inset-top)); right: 108px; z-index: 8;
+  min-height: 36px; padding: 6px 10px; font-size: 12px; letter-spacing: 0.04em;
+}
+.enemy-hp-layer { position: absolute; inset: 0; pointer-events: none; overflow: hidden; z-index: 4; }
+.enemy-hp {
+  position: absolute; left: 0; top: 0; width: 52px; height: 9px; margin-left: -26px; margin-top: -14px;
+  border: 1px solid rgba(8, 10, 16, 0.9); border-radius: 99px; background: rgba(8, 10, 16, 0.82);
+  box-shadow: 0 0 0 1px rgba(255,255,255,0.12); overflow: hidden;
+}
+.enemy-hp.boss { width: 68px; height: 11px; margin-left: -34px; }
+.enemy-hp i {
+  display: block; height: 100%; width: 100%;
+  background: linear-gradient(180deg, #ffb347, #ff4d5a);
+  transition: width 0.12s linear;
+}
 .screen .mute-btn { position: static; align-self: flex-end; margin-bottom: 4px; }
 
 .episode-grid {
@@ -84,6 +102,7 @@ button:hover:not(:disabled) { filter: brightness(1.08); }
 .hud-top { position: absolute; top: max(8px, env(safe-area-inset-top)); left: 8px; right: 88px; display: flex; justify-content: space-between; gap: 8px; align-items: flex-start; }
 .hud .portraits, .hud .banner, .hud .chip { background: rgba(6, 10, 20, 0.55); border-radius: 12px; padding: 4px 6px; }
 .hud .mute-btn, .trench-hud .mute-btn { top: max(8px, env(safe-area-inset-top)); right: 8px; }
+.hud .view-btn, .trench-hud .view-btn { top: max(8px, env(safe-area-inset-top)); right: 96px; }
 .portraits { display: flex; gap: 8px; pointer-events: auto; }
 .portrait {
   width: 58px; text-align: center; cursor: pointer;

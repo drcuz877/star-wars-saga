@@ -56,6 +56,21 @@ export class GroundRenderer {
     this.scene.fog = new THREE.Fog("#070b12", 36, 96);
   }
 
+  project(x: number, y: number, z: number, viewW: number, viewH: number): { x: number; y: number; visible: boolean } {
+    const v = new THREE.Vector3(x, y, z).project(this.camera);
+    return {
+      x: (v.x * 0.5 + 0.5) * viewW,
+      y: (-v.y * 0.5 + 0.5) * viewH,
+      visible: v.z > -1 && v.z < 1,
+    };
+  }
+
+  snapToHero(game: GroundMission): void {
+    const hero = game.actors.find((a) => a.id === `p${game.active}`) ?? game.actors[0];
+    if (!hero) return;
+    this.focus.set(hero.x, 0.55, hero.y);
+  }
+
   resize(w: number, h: number): void {
     this.viewW = w;
     this.viewH = h;

@@ -176,6 +176,8 @@ export function renderGroundHud(hud: GroundHud, muted: boolean): string {
   return `
     <div class="hud">
       <button class="mute-btn" data-action="mute">${muted ? "MUTED" : "SOUND"}</button>
+      <button class="view-btn" data-action="reset-view">⟳ View</button>
+      <div class="enemy-hp-layer" data-hp-layer></div>
       <div class="hud-top">
         <div class="portraits">${portraits}</div>
         <div class="banner"><div class="act">${escapeHtml(hud.banner)}</div><div class="obj">${escapeHtml(hud.objectiveLine || hud.objective)}</div></div>
@@ -266,6 +268,8 @@ export function renderTrenchHud(hud: TrenchHud, muted: boolean): string {
   return `
     <div class="trench-hud">
       <button class="mute-btn" data-action="mute">${muted ? "MUTED" : "SOUND"}</button>
+      <button class="view-btn" data-action="reset-view">⟳ View</button>
+      <div class="enemy-hp-layer" data-hp-layer></div>
       <div class="tl">MISSION: TRENCH RUN<br/>TARGET: DEATH STAR</div>
       <div class="objective-banner">${escapeHtml(hud.objectiveLine)}</div>
       <div class="tc"><div class="compass"><i style="left:${50 + hud.heading}%"></i></div></div>
@@ -283,6 +287,39 @@ export function renderTrenchHud(hud: TrenchHud, muted: boolean): string {
       </div>
       ${hud.message ? `<div class="overlay-msg">${escapeHtml(hud.message)}</div>` : ""}
     </div>`;
+}
+
+export interface EnemyBar {
+  id: string;
+  x: number;
+  y: number;
+  hp: number;
+  maxHp: number;
+  boss?: boolean;
+}
+
+export function syncEnemyBars(root: HTMLElement, bars: EnemyBar[]): void {
+  const layer = root.querySelector<HTMLElement>("[data-hp-layer]");
+  if (!layer) return;
+  const seen = new Set<string>();
+  for (const bar of bars) {
+    seen.add(bar.id);
+    let el = layer.querySelector<HTMLElement>(`[data-enemy="${bar.id}"]`);
+    if (!el) {
+      el = document.createElement("div");
+      el.className = `enemy-hp${bar.boss ? " boss" : ""}`;
+      el.dataset.enemy = bar.id;
+      el.innerHTML = `<i></i>`;
+      layer.appendChild(el);
+    }
+    const pct = Math.max(0, Math.min(1, bar.maxHp <= 0 ? 0 : bar.hp / bar.maxHp));
+    el.style.transform = `translate(${bar.x}px, ${bar.y}px)`;
+    const fill = el.querySelector("i");
+    if (fill) fill.style.width = `${pct * 100}%`;
+  }
+  layer.querySelectorAll<HTMLElement>("[data-enemy]").forEach((el) => {
+    if (!seen.has(el.dataset.enemy ?? "")) el.remove();
+  });
 }
 
 export function patchTrenchHud(root: HTMLElement, hud: TrenchHud, muted: boolean): boolean {

@@ -77,6 +77,9 @@ export class Input {
         this.state.usingTouch = true;
         this.pendingAbility = Number(btn.dataset.ability);
       });
+      btn.addEventListener("touchstart", (e) => e.preventDefault(), { passive: false });
+      btn.addEventListener("touchend", (e) => e.preventDefault(), { passive: false });
+      btn.addEventListener("dblclick", (e) => e.preventDefault());
     });
     root.querySelectorAll<HTMLElement>("[data-swap]").forEach((btn) => {
       if (btn.dataset.bound === "1") return;
@@ -86,6 +89,9 @@ export class Input {
         e.stopPropagation();
         this.pendingSwap = Number(btn.dataset.swap);
       });
+      btn.addEventListener("touchstart", (e) => e.preventDefault(), { passive: false });
+      btn.addEventListener("touchend", (e) => e.preventDefault(), { passive: false });
+      btn.addEventListener("dblclick", (e) => e.preventDefault());
     });
     root.querySelectorAll<HTMLElement>("[data-assist]").forEach((btn) => {
       if (btn.dataset.bound === "1") return;
@@ -101,14 +107,23 @@ export class Input {
     const fire = root.querySelector<HTMLElement>("[data-fire]");
     if (fire && fire.dataset.bound !== "1") {
       fire.dataset.bound = "1";
-      fire.addEventListener("pointerdown", (e) => {
+      const startFire = (e: Event) => {
         e.preventDefault();
         e.stopPropagation();
         this.state.usingTouch = true;
-        this.firePointer = e.pointerId;
         this.touchFire = true;
+      };
+      fire.addEventListener("pointerdown", (e) => {
+        startFire(e);
+        this.firePointer = e.pointerId;
         try { fire.setPointerCapture(e.pointerId); } catch { /* synthetic or already released */ }
       });
+      fire.addEventListener("touchstart", startFire, { passive: false });
+      fire.addEventListener("touchend", (e) => {
+        e.preventDefault();
+        if (this.firePointer === -1) this.touchFire = false;
+      }, { passive: false });
+      fire.addEventListener("dblclick", (e) => e.preventDefault());
     }
     const torpedo = root.querySelector<HTMLElement>("[data-torpedo]");
     if (torpedo && torpedo.dataset.bound !== "1") {
@@ -184,6 +199,24 @@ export class Input {
     this.pendingMute = false;
     this.touchTorpedo = this.torpedoPointer !== -1;
     return this.state;
+  }
+
+  reset(): void {
+    this.joy.active = false;
+    this.joy.id = -1;
+    this.joy.x = 0;
+    this.joy.y = 0;
+    this.touchFire = false;
+    this.firePointer = -1;
+    this.touchTorpedo = false;
+    this.torpedoPointer = -1;
+    this.canvasTouchId = null;
+    this.mouseDown = false;
+    this.pendingAbility = null;
+    this.pendingSwap = null;
+    this.pendingMute = false;
+    this.pendingTab = false;
+    this.paintKnob();
   }
 
   setAbility(index: number): void {
