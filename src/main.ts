@@ -1,6 +1,6 @@
 import "./styles.css";
 import { audio } from "./audio";
-import { CHARACTERS, ROSTER, isCharacterId } from "./data/characters";
+import { CHARACTERS, EP5_SQUADS, ROSTER, isCharacterId } from "./data/characters";
 import { getEpisode } from "./data/episodes";
 import { isDifficulty } from "./data/difficulty";
 import type { CharacterId, SaveData } from "./data/types";
@@ -11,7 +11,7 @@ import { net } from "./net";
 import { GLHost, MenuScene, hasWebGL } from "./render/gl";
 import { GroundRenderer } from "./render/ground3d";
 import { TrenchRenderer } from "./render/trench3d";
-import { loadSave, markEpisode4Complete, setDifficulty, writeSave } from "./save";
+import { loadSave, markEpisode4Complete, markEpisode5Complete, setDifficulty, writeSave } from "./save";
 import {
   renderBrief,
   renderFreePlay,
@@ -43,6 +43,7 @@ let ground: GroundMission | null = null;
 let trench: TrenchRun | null = null;
 let act: 1 | 2 | 3 = 1;
 let campaign = true;
+let episodeId: "ep4" | "ep5" = "ep4";
 let last = performance.now();
 let hudAcc = 0;
 let mpError = "";
@@ -98,10 +99,10 @@ function paintUi(): void {
   if (!webglOk) return;
   if (screen === "title") ui.innerHTML = renderTitle(save.muted);
   else if (screen === "hub") ui.innerHTML = renderHub(save);
-  else if (screen === "brief") ui.innerHTML = renderBrief(squad, save.difficulty);
-  else if (screen === "freeplay") ui.innerHTML = renderFreePlay(save, freeAct, freeHero);
+  else if (screen === "brief") ui.innerHTML = renderBrief(squad, save.difficulty, episodeId);
+  else if (screen === "freeplay") ui.innerHTML = renderFreePlay(save, freeAct, freeHero, episodeId);
   else if (screen === "mp") ui.innerHTML = renderMp(mpError);
-  else if (screen === "lobby") ui.innerHTML = renderLobby(net.room, net.playerId, net.role === "host", net.lobbyStatus || net.lastError);
+  else if (screen === "lobby") ui.innerHTML = renderLobby(net.room, net.playerId, net.role === "host", net.lobbyStatus || net.lastError, episodeId);
   else if (screen === "ground" && ground) ui.innerHTML = renderGroundHud(ground.hud(), save.muted);
   else if (screen === "trench" && trench) ui.innerHTML = renderTrenchHud(trench.hud(), save.muted);
   else if (screen === "result") ui.innerHTML = renderResult(resultTitle, resultBody, resultNext, resultAction);
@@ -139,13 +140,29 @@ ui.addEventListener("click", (e) => {
     show("title");
   }
   if (action === "mp") show("mp");
-  if (action === "episode") show("brief");
-  if (action === "freeplay") show("freeplay");
+  if (action === "episode") {
+    episodeId = t.dataset.id === "ep5" ? "ep5" : "ep4";
+    squad = episodeId === "ep5" ? [...EP5_SQUADS[1]] : ["obiwan", "luke", "han", "r2"];
+    show("brief");
+  }
+  if (action === "freeplay") {
+    if (!save.episode4Complete && save.episode5Complete) episodeId = "ep5";
+    show("freeplay");
+  }
+  if (action === "free-episode") {
+    const next = t.dataset.id === "ep5" ? "ep5" : "ep4";
+    if (next === "ep4" && !save.episode4Complete) return;
+    if (next === "ep5" && !save.episode5Complete) return;
+    episodeId = next;
+    freeHero = episodeId === "ep5" ? "luke" : "luke";
+    paintUi();
+    return;
+  }
   if (action === "toggle-squad") {
     const id = t.dataset.id ?? "";
     if (!isCharacterId(id)) return;
     if (squad.includes(id)) squad = squad.filter((s) => s !== id);
-    else if (squad.length < 4) squad = [...squad, id];
+    else if (squad.length < (episodeId === "ep5" ? 6 : 4)) squad = [...squad, id];
     paintUi();
   }
   if (action === "start-campaign") {
@@ -165,7 +182,7 @@ ui.addEventListener("click", (e) => {
   }
   if (action === "start-free") {
     campaign = false;
-    squad = [freeHero, ...ROSTER.filter((id) => id !== freeHero)].slice(0, 4) as CharacterId[];
+    squad = [freeHero, ...(episodeId === "ep5" ? EP5_SQUADS[freeAct as 1 | 2 | 3] : ROSTER).filter((id) => id !== freeHero)].slice(0, episodeId === "ep5" ? 6 : 4) as CharacterId[];
     startAct(freeAct as 1 | 2 | 3);
   }
   if (action === "host") void hostRoom();
@@ -186,12 +203,15 @@ ui.addEventListener("click", (e) => {
   }
   if (action === "ability") input.setAbility(Number(t.dataset.i ?? 0));
   if (action === "next-act") startAct((act + 1) as 1 | 2 | 3);
-  if (action === "retry") startAct(act);
+  if (action === "retry") {
+    if (episodeId === "ep5" && act === 1 && trench?.mode === "hoth") startSpeeder();
+    else startAct(act);
+  }
 });
 
 async function hostRoom(): Promise<void> {
   mpError = "";
-  const ok = await net.createRoom("Rebel Host");
+  const ok = await net.createRoom("Rebel Host", episodeId);
   if (!ok) {
     mpError = net.lastError;
     paintUi();
@@ -225,10 +245,15 @@ net.on((msg) => {
   if (msg.type === "room" && (screen === "lobby" || screen === "mp")) show("lobby");
   if (msg.type === "start") {
     campaign = true;
+    episodeId = net.room?.episodeId === "ep5" ? "ep5" : "ep4";
     const players = net.room?.players ?? [];
     const ids = players.map((p) => p.characterId).filter(isCharacterId);
-    squad = (ids.length ? ids : squad).slice(0, 4) as CharacterId[];
-    while (squad.length < 4) squad.push(ROSTER[squad.length]!);
+    const base = episodeId === "ep5" ? EP5_SQUADS[1] : ROSTER;
+    squad = (ids.length ? ids : squad).slice(0, episodeId === "ep5" ? 6 : 4) as CharacterId[];
+    for (const id of base) {
+      if (squad.length >= (episodeId === "ep5" ? 6 : 4)) break;
+      if (!squad.includes(id)) squad.push(id);
+    }
     startAct(1);
   }
   if (msg.type === "snap" && net.role === "guest") {
@@ -242,11 +267,11 @@ function syncGroundBars(viewW: number, viewH: number): void {
   const lockId = ground.lockId;
   const bars = ground.actors
     .filter((a) => a.team === "empire" && !a.down)
-    .filter((a) => a.kind === "vader" || a.kind === "heavy" || a.hp < a.maxHp || a.id === lockId)
+    .filter((a) => a.kind === "vader" || a.kind === "boba" || a.kind === "heavy" || a.hp < a.maxHp || a.id === lockId)
     .map((a) => {
-      const head = a.kind === "vader" ? 3.15 : 2.45;
+      const head = a.kind === "vader" || a.kind === "boba" ? 3.15 : 2.45;
       const p = groundView!.project(a.x, head, a.y, viewW, viewH);
-      return { id: a.id, x: p.x, y: p.y, hp: a.hp, maxHp: a.maxHp, boss: a.kind === "vader", visible: p.visible };
+      return { id: a.id, x: p.x, y: p.y, hp: a.hp, maxHp: a.maxHp, boss: a.kind === "vader" || a.kind === "boba", visible: p.visible };
     })
     .filter((b) => b.visible);
   syncEnemyBars(ui, bars);
@@ -276,25 +301,36 @@ function disposeViews(): void {
   trenchView = null;
 }
 
+function startSpeeder(): void {
+  ground = null;
+  trench = null;
+  disposeViews();
+  trench = new TrenchRun(Math.max(0, (net.room?.players.length ?? 1) - 1), save.difficulty, "hoth");
+  trenchView = new TrenchRenderer();
+  trenchView.resize(window.innerWidth, window.innerHeight);
+  show("trench");
+}
+
 function startAct(next: 1 | 2 | 3): void {
   act = next;
   ground = null;
   trench = null;
   disposeViews();
-  const ep = getEpisode("ep4")!;
+  if (episodeId === "ep5" && campaign) squad = [...EP5_SQUADS[next]];
+  const ep = getEpisode(episodeId)!;
   const def = ep.acts[next - 1]!;
-  if (next === 3) {
+  if (episodeId === "ep4" && next === 3) {
     trench = new TrenchRun(Math.max(0, (net.room?.players.length ?? 1) - 1), save.difficulty);
     trenchView = new TrenchRenderer();
     trenchView.resize(window.innerWidth, window.innerHeight);
     show("trench");
   } else {
-    ground = new GroundMission(next, squad, def.banner, def.objective, save.difficulty, net.role !== "solo");
-    groundView = new GroundRenderer();
+    ground = new GroundMission(next, squad, def.banner, def.objective, save.difficulty, net.role !== "solo", episodeId);
+    groundView = new GroundRenderer(episodeId, next);
     groundView.resize(window.innerWidth, window.innerHeight);
     ground.aimProjector = (sx, sy, w, h) => groundView!.aim(sx, sy, w, h);
     ground.moveProjector = (mx, my) => groundView!.move(mx, my);
-    if (CHARACTERS[squad[0]!].weapon === "saber") audio.startHum();
+    if (CHARACTERS[squad[0]!]?.weapon === "saber") audio.startHum();
     show("ground");
   }
 }
@@ -302,10 +338,10 @@ function startAct(next: 1 | 2 | 3): void {
 function finishAct(won: boolean): void {
   audio.stopHum();
   if (!won) {
-    if (act === 3) {
-      resultTitle = "TRENCH RUN FAILED";
-      resultBody = trench?.failReason || trench?.message || "The trench run failed.";
-      resultNext = "Retry Trench Run";
+    if (trench) {
+      resultTitle = trench.mode === "hoth" ? "SNOWSPEEDER RUN FAILED" : "TRENCH RUN FAILED";
+      resultBody = trench.failReason || trench.message || "The flight run failed.";
+      resultNext = trench.mode === "hoth" ? "RETRY SNOWSPEEDER" : "Retry Trench Run";
     } else {
       resultTitle = "MISSION FAILED";
       resultBody = "The squad was overwhelmed. Retry the act or return to the saga hub.";
@@ -316,17 +352,30 @@ function finishAct(won: boolean): void {
     return;
   }
   if (act < 3 && campaign) {
-    resultTitle = act === 1 ? "HANGAR SECURED" : "PRINCESS RESCUED";
-    resultBody = act === 1 ? "Tractor beam down. Press on to Detention Block AA-23." : "Leia is free. Launch the trench run.";
+    resultTitle = episodeId === "ep5" ? (act === 1 ? "HOTH EVACUATED" : "CLOUD CITY SECURED") : act === 1 ? "HANGAR SECURED" : "PRINCESS RESCUED";
+    resultBody =
+      episodeId === "ep5"
+        ? act === 1
+          ? "The AT-AT is down. Press on to Cloud City."
+          : "Boba Fett is beaten. Enter the carbon-freezing chamber."
+        : act === 1
+          ? "Tractor beam down. Press on to Detention Block AA-23."
+          : "Leia is free. Launch the trench run.";
     resultNext = "NEXT ACT";
     resultAction = "next-act";
     show("result");
     return;
   }
   if (campaign) {
-    save = markEpisode4Complete(save);
-    resultTitle = "A NEW HOPE";
-    resultBody = "The Death Star is destroyed. Free Play Remix is now unlocked.";
+    if (episodeId === "ep5") {
+      save = markEpisode5Complete(save);
+      resultTitle = "THE EMPIRE STRIKES BACK";
+      resultBody = "The Falcon escapes Bespin. Episode V Free Play is now unlocked.";
+    } else {
+      save = markEpisode4Complete(save);
+      resultTitle = "A NEW HOPE";
+      resultBody = "The Death Star is destroyed. Free Play Remix is now unlocked.";
+    }
   } else {
     resultTitle = "ACT COMPLETE";
     resultBody = "Free Play run finished.";
@@ -357,6 +406,7 @@ function loop(now: number): void {
     if (net.role === "guest") {
       net.send({ type: "input", input: sample });
       ground.followCam(dt);
+      if (ground.speederLaunch) startSpeeder();
     } else {
       const guest = net.takeGuestInput();
       if (guest) ground.guestInput = guest;
@@ -372,8 +422,9 @@ function loop(now: number): void {
       if (!patchGroundHud(ui, ground.hud(), save.muted)) ui.innerHTML = renderGroundHud(ground.hud(), save.muted);
       input.bindTouchUi(ui);
     }
-    if (ground.won) finishAct(true);
-    if (ground.lost) finishAct(false);
+    if (ground.speederLaunch) startSpeeder();
+    else if (ground.won) finishAct(true);
+    else if (ground.lost) finishAct(false);
   } else if (screen === "trench" && trench && trenchView) {
     if (net.role === "guest") {
       net.send({ type: "input", input: sample });
@@ -400,9 +451,12 @@ function loop(now: number): void {
   requestAnimationFrame(loop);
 }
 
-const bootAct = Number(new URLSearchParams(location.search).get("act") ?? "");
+const bootParams = new URLSearchParams(location.search);
+const bootAct = Number(bootParams.get("act") ?? "");
+if (bootParams.get("ep") === "5") episodeId = "ep5";
 if (webglOk && (bootAct === 1 || bootAct === 2 || bootAct === 3)) {
   campaign = false;
+  if (episodeId === "ep5") squad = [...EP5_SQUADS[bootAct as 1 | 2 | 3]];
   startAct(bootAct);
 } else if (webglOk) {
   paintUi();
@@ -410,3 +464,13 @@ if (webglOk && (bootAct === 1 || bootAct === 2 || bootAct === 3)) {
 requestAnimationFrame(loop);
 
 window.addEventListener("pointerdown", () => audio.unlock(), { once: true });
+
+if (bootParams.get("debug") === "1") {
+  (window as unknown as { __saga: unknown }).__saga = {
+    getGround: () => ground,
+    getTrench: () => trench,
+    getEpisode: () => episodeId,
+    startAct,
+    startSpeeder,
+  };
+}

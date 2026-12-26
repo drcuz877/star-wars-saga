@@ -26,7 +26,8 @@ export class GroundRenderer {
   private focus = new THREE.Vector3();
   private raycaster = new THREE.Raycaster();
   private groundPlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
-  private builtAct: 1 | 2 | 0 = 0;
+  private builtAct: 1 | 2 | 3 | 0 = 0;
+  private builtEpisode: "ep4" | "ep5" | "" = "";
   private boltGeo = new THREE.CapsuleGeometry(0.055, 0.32, 3, 6);
   private sparkGeo = new THREE.SphereGeometry(0.07, 6, 6);
   private smokeGeo = new THREE.SphereGeometry(1.3, 10, 8);
@@ -45,14 +46,18 @@ export class GroundRenderer {
   private artWall: THREE.Texture | null = null;
   private artReady: Promise<void>;
 
-  constructor() {
+  constructor(episode: "ep4" | "ep5" = "ep4", act: 1 | 2 | 3 = 1) {
     this.camera = new THREE.PerspectiveCamera(40, 1, 0.1, 140);
     this.scene.add(this.root);
-    this.scene.background = new THREE.Color("#070b12");
-    this.scene.fog = new THREE.Fog("#070b12", 36, 96);
+    const theme = episode === "ep5" ? (act === 1 ? "hoth" : act === 2 ? "bespin" : "carbon") : "ds";
+    const bg = theme === "hoth" ? "#d7e6f2" : theme === "bespin" ? "#f4efe4" : theme === "carbon" ? "#1a120c" : "#070b12";
+    this.scene.background = new THREE.Color(bg);
+    this.scene.fog = new THREE.Fog(bg, theme === "hoth" ? 28 : 36, theme === "hoth" ? 78 : 96);
+    const floorFile = theme === "ds" ? "ds_floor" : `${theme}_floor`;
+    const wallFile = theme === "ds" ? "ds_wall" : `${theme}_wall`;
     this.artReady = Promise.all([
-      loadArtTexture("./art/textures/ds_floor.png", true),
-      loadArtTexture("./art/textures/ds_wall.png", true),
+      loadArtTexture(`./art/textures/${floorFile}.png`, true),
+      loadArtTexture(`./art/textures/${wallFile}.png`, true),
     ]).then(([floor, wall]) => {
       floor.repeat.set(8, 8);
       wall.repeat.set(2, 3);
@@ -110,10 +115,10 @@ export class GroundRenderer {
   }
 
   sync(game: GroundMission, dt: number): void {
-    if (this.builtAct !== game.act) {
+    if (this.builtAct !== game.act || this.builtEpisode !== game.episode) {
       if (!this.artFloor || !this.artWall) {
         void this.artReady.then(() => {
-          if (this.builtAct !== game.act) this.build(game);
+          if (this.builtAct !== game.act || this.builtEpisode !== game.episode) this.build(game);
         });
         return;
       }
@@ -195,6 +200,7 @@ export class GroundRenderer {
   dispose(): void {
     this.clearRoot();
     this.builtAct = 0;
+    this.builtEpisode = "";
   }
 
   private addSign(text: string, x: number, y: number, z: number, rotY: number, w: number, color?: string, wall = true): THREE.Mesh {
@@ -214,6 +220,7 @@ export class GroundRenderer {
   private build(game: GroundMission): void {
     this.clearRoot();
     this.builtAct = game.act;
+    this.builtEpisode = game.episode;
     const floorMap = this.artFloor!.clone();
     const wallMap = this.artWall!.clone();
     floorMap.repeat.set(Math.max(4, game.w / 4), Math.max(4, game.h / 4));
@@ -226,7 +233,7 @@ export class GroundRenderer {
       map: floorMap,
       metalness: 0.62,
       roughness: 0.34,
-      color: game.act === 2 ? "#c5d4e8" : "#d5e2f2",
+      color: game.episode === "ep5" ? (game.act === 1 ? "#f4fbff" : game.act === 2 ? "#fff6e4" : "#c8b8a4") : game.act === 2 ? "#c5d4e8" : "#d5e2f2",
     });
     const grateMat = new THREE.MeshStandardMaterial({
       map: floorMap,
@@ -241,8 +248,12 @@ export class GroundRenderer {
       color: game.act === 2 ? "#d5e2f2" : "#e4eefc",
     });
 
-    const hemi = new THREE.HemisphereLight("#c9dcff", "#1a2433", 1.15);
-    const sun = new THREE.DirectionalLight("#d7e7ff", 1.55);
+    const hemi = new THREE.HemisphereLight(
+      game.episode === "ep5" && game.act === 3 ? "#ffb070" : game.episode === "ep5" && game.act === 2 ? "#fff1d2" : "#c9dcff",
+      game.episode === "ep5" && game.act === 3 ? "#3a2418" : "#1a2433",
+      1.15,
+    );
+    const sun = new THREE.DirectionalLight(game.episode === "ep5" && game.act === 3 ? "#ffc48a" : "#d7e7ff", 1.55);
     sun.position.set(12, 16, 10);
     sun.castShadow = true;
     sun.shadow.mapSize.set(1024, 1024);
@@ -407,7 +418,10 @@ export class GroundRenderer {
     under.receiveShadow = true;
     this.root.add(under);
 
-    if (game.act === 2) {
+    if (game.episode === "ep5") {
+      const label = game.act === 1 ? "ECHO BASE" : game.act === 2 ? "CLOUD CITY" : "CARBON CHAMBER";
+      this.placard = this.addSign(label, game.act === 1 ? 6.5 : 4.2, 2.4, game.act === 1 ? 12.5 : 5.4, 0, 3.1, undefined, false);
+    } else if (game.act === 2) {
       this.addSign("DETENTION BLOCK AA-23", 3.8, 2.42, 2.1, 0, 3.7);
       this.addSign("AA-23 AUTHORIZED ONLY", 0.58, 2.28, 7.2, Math.PI / 2, 3.2, "#f5d76e");
       this.placard = this.addSign("DETENTION BLOCK AA-23", 4.2, 2.2, 5.4, 0, 2.35, undefined, false);

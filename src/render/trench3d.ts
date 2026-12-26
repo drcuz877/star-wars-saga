@@ -93,13 +93,13 @@ export class TrenchRenderer {
       seen.add(foe);
       let mesh = this.foes.get(foe);
       if (!mesh) {
-        mesh = foe.kind === "turret" ? createTurret() : createTie(foe.kind === "vader");
-        mesh.scale.setScalar(foe.kind === "turret" ? 1.55 : foe.kind === "vader" ? 2.35 : 2.15);
+        mesh = foe.kind === "turret" || foe.kind === "snow" ? createTurret() : createTie(foe.kind === "vader");
+        mesh.scale.setScalar(foe.kind === "turret" ? 1.55 : foe.kind === "snow" ? 1.15 : foe.kind === "vader" ? 2.35 : 2.15);
         this.root.add(mesh);
         this.foes.set(foe, mesh);
       }
       mesh.position.set(foe.x, foe.y, -foe.z);
-      if (foe.kind === "turret") mesh.rotation.y = foe.x < 0 ? Math.PI / 2 : -Math.PI / 2;
+      if (foe.kind === "turret" || foe.kind === "snow") mesh.rotation.y = foe.x < 0 ? Math.PI / 2 : -Math.PI / 2;
       else {
         mesh.rotation.y = Math.sin(game.time * 1.4 + foe.z) * 0.18;
         mesh.rotation.z = Math.sin(game.time * 1.1 + foe.x) * 0.12;
@@ -153,7 +153,13 @@ export class TrenchRenderer {
       this.sparks.push(mesh);
     }
 
-    if (this.port) {
+    if (this.port && game.mode === "hoth") {
+      this.port.visible = game.distance < 22000;
+      const z = Math.min(90, Math.max(18, game.distance / 700));
+      this.port.position.set(0, 1.4, -z);
+      this.port.scale.set(2.4, 3.2, 2.4);
+      if (game.won) this.port.rotation.z = 1.1;
+    } else if (this.port) {
       const z = Math.max(18, Math.min(128, game.distance / 150));
       this.port.position.set(0, 0.2, -z);
       const core = this.port.getObjectByName("core") as THREE.Mesh | undefined;
@@ -229,6 +235,10 @@ export class TrenchRenderer {
   }
 
   private build(game: TrenchRun): void {
+    if (game.mode === "hoth") {
+      this.scene.background = new THREE.Color("#d5e7f4");
+      this.scene.fog = new THREE.Fog("#d5e7f4", 70, 220);
+    }
     this.built = true;
     const stars = makeStarTexture();
     this.textures.push(stars);
@@ -318,6 +328,18 @@ export class TrenchRenderer {
       this.trench.add(l, r);
     }
     this.root.add(this.trench);
+    if (game.mode === "hoth") {
+      this.trench.visible = false;
+      sky.visible = false;
+      this.starField.visible = false;
+      const snow = new THREE.Mesh(
+        new THREE.PlaneGeometry(80, 240),
+        new THREE.MeshStandardMaterial({ color: "#eef6fb", roughness: 0.92, metalness: 0.02 }),
+      );
+      snow.rotation.x = -Math.PI / 2;
+      snow.position.set(0, -2.4, -90);
+      this.root.add(snow);
+    }
 
     this.port = new THREE.Group();
     const core = new THREE.Mesh(
@@ -333,7 +355,27 @@ export class TrenchRenderer {
     const glow = new THREE.PointLight("#ffbf4a", 1.8, 16);
     glow.name = "glow";
     this.port.add(core, ring, glow);
+    if (game.mode === "hoth") {
+      this.port.clear();
+      const hull = new THREE.MeshStandardMaterial({ color: "#c5ced6", metalness: 0.35, roughness: 0.48 });
+      const body = new THREE.Mesh(new THREE.BoxGeometry(2.4, 1.3, 3.2), hull);
+      body.position.y = 2.4;
+      const head = new THREE.Mesh(new THREE.BoxGeometry(1.1, 0.7, 1.2), hull);
+      head.position.set(0, 2.5, 2.1);
+      this.port.add(body, head);
+      for (const x of [-0.8, 0.8]) {
+        for (const z of [-1, 1]) {
+          const leg = new THREE.Mesh(new THREE.BoxGeometry(0.28, 2.4, 0.28), hull);
+          leg.position.set(x, 1.1, z);
+          this.port.add(leg);
+        }
+      }
+    }
     this.root.add(this.port);
+    if (game.mode === "hoth") {
+      this.root.remove(this.player);
+      this.player = createSnowspeeder();
+    }
     this.root.add(this.player);
 
     const engineLight = new THREE.PointLight("#ff4d8d", 1.1, 18);
@@ -344,4 +386,25 @@ export class TrenchRenderer {
     this.root.add(trenchLight);
     void game;
   }
+}
+
+function createSnowspeeder(): THREE.Group {
+  const ship = new THREE.Group();
+  const hull = new THREE.MeshStandardMaterial({ color: "#e7eef4", metalness: 0.28, roughness: 0.42 });
+  const dark = new THREE.MeshStandardMaterial({ color: "#6d7c8c", metalness: 0.35, roughness: 0.4 });
+  const body = new THREE.Mesh(new THREE.BoxGeometry(0.7, 0.28, 1.8), hull);
+  const nose = new THREE.Mesh(new THREE.ConeGeometry(0.28, 0.7, 8), hull);
+  nose.rotation.x = -Math.PI / 2;
+  nose.position.z = -1.15;
+  const canopy = new THREE.Mesh(new THREE.SphereGeometry(0.22, 10, 8), new THREE.MeshStandardMaterial({ color: "#8fd0ff", transparent: true, opacity: 0.8 }));
+  canopy.position.set(0, 0.18, -0.15);
+  ship.add(body, nose, canopy);
+  for (const x of [-0.85, 0.85]) {
+    const wing = new THREE.Mesh(new THREE.BoxGeometry(1.1, 0.06, 0.38), hull);
+    wing.position.set(x, 0, 0.15);
+    const skid = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.08, 1.3), dark);
+    skid.position.set(x, -0.22, 0.1);
+    ship.add(wing, skid);
+  }
+  return ship;
 }

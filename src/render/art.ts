@@ -9,16 +9,21 @@ export function artUrl(path: string): string {
 }
 
 export function portraitUrl(id: CharacterId): string {
-  const file = id === "r2" ? "r2d2" : id;
+  const file = id === "r2" ? "r2d2" : id === "lukebespin" ? "luke_bespin" : id;
   return `./art/portraits/${file}.png`;
 }
 
 export function spriteFile(kind: string, charId?: CharacterId): string {
   if (kind === "trooper" || kind === "heavy") return "stormtrooper";
+  if (kind === "snow") return "snowtrooper";
+  if (kind === "probe") return "probe_droid";
+  if (kind === "boba") return "boba_fett";
   if (kind === "officer") return "officer";
   if (kind === "vader") return "vader";
   if (kind === "leia" || charId === "leia") return "leia";
   if (charId === "r2") return "r2d2";
+  if (charId === "lukebespin") return "luke_bespin";
+  if (charId === "lando") return "lando";
   return charId ?? "luke";
 }
 
@@ -56,7 +61,7 @@ export interface SpriteRig {
 export async function createSpriteRig(kind: string, charId?: CharacterId): Promise<SpriteRig> {
   const file = spriteFile(kind, charId);
   const tex = await loadArtTexture(`./art/sprites/${file}.png`);
-  const height = kind === "vader" ? 2.55 : kind === "heavy" ? 2.15 : file === "r2d2" ? 1.35 : file === "chewie" ? 2.05 : 1.85;
+  const height = kind === "vader" || kind === "boba" ? 2.55 : kind === "probe" ? 1.55 : kind === "heavy" ? 2.15 : file === "r2d2" ? 1.35 : file === "chewie" ? 2.05 : 1.85;
   const material = new THREE.SpriteMaterial({
     map: tex,
     transparent: true,

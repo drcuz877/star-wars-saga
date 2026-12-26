@@ -7,9 +7,11 @@ export type CharacterId =
   | "chewie"
   | "obiwan"
   | "r2"
-  | "c3po";
+  | "c3po"
+  | "lando"
+  | "lukebespin";
 
-export type EnemyKind = "trooper" | "officer" | "heavy" | "vader" | "tie" | "turret";
+export type EnemyKind = "trooper" | "officer" | "heavy" | "vader" | "boba" | "snow" | "probe" | "tie" | "turret" | "atat";
 
 export type Difficulty = "padawan" | "knight" | "master";
 
@@ -61,6 +63,7 @@ export interface EpisodeDef {
 
 export interface SaveData {
   episode4Complete: boolean;
+  episode5Complete: boolean;
   freePlayUnlocked: boolean;
   muted: boolean;
   lastSquad: CharacterId[];

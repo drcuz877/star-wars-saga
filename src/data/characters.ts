@@ -5,7 +5,7 @@ export const CHARACTERS: Record<CharacterId, CharacterDef> = {
     id: "luke",
     name: "Luke Skywalker",
     title: "Farmboy Jedi",
-    episodeIds: ["ep4"],
+    episodeIds: ["ep4", "ep5"],
     color: "#d8c39a",
     accent: "#6ec8ff",
     maxHp: 120,
@@ -43,7 +43,7 @@ export const CHARACTERS: Record<CharacterId, CharacterDef> = {
     id: "han",
     name: "Han Solo",
     title: "Corellian Smuggler",
-    episodeIds: ["ep4"],
+    episodeIds: ["ep4", "ep5"],
     color: "#3d4a63",
     accent: "#f0c14a",
     maxHp: 110,
@@ -61,7 +61,7 @@ export const CHARACTERS: Record<CharacterId, CharacterDef> = {
     id: "chewie",
     name: "Chewbacca",
     title: "Wookiee Warrior",
-    episodeIds: ["ep4"],
+    episodeIds: ["ep4", "ep5"],
     color: "#8a5a32",
     accent: "#e8a15a",
     maxHp: 170,
@@ -79,7 +79,7 @@ export const CHARACTERS: Record<CharacterId, CharacterDef> = {
     id: "leia",
     name: "Leia Organa",
     title: "Rebel Princess",
-    episodeIds: ["ep4"],
+    episodeIds: ["ep4", "ep5"],
     color: "#f2f0ea",
     accent: "#f4d27a",
     maxHp: 105,
@@ -97,7 +97,7 @@ export const CHARACTERS: Record<CharacterId, CharacterDef> = {
     id: "r2",
     name: "R2-D2",
     title: "Astromech",
-    episodeIds: ["ep4"],
+    episodeIds: ["ep4", "ep5"],
     color: "#dfe7f2",
     accent: "#3ec6ff",
     maxHp: 95,
@@ -115,7 +115,7 @@ export const CHARACTERS: Record<CharacterId, CharacterDef> = {
     id: "c3po",
     name: "C-3PO",
     title: "Protocol Droid",
-    episodeIds: ["ep4"],
+    episodeIds: ["ep4", "ep5"],
     color: "#e0b84a",
     accent: "#ffe08a",
     maxHp: 90,
@@ -129,9 +129,52 @@ export const CHARACTERS: Record<CharacterId, CharacterDef> = {
       { key: "R", id: "shuffle", name: "Emergency Shuffle", short: "Flee", cooldown: 5, icon: "↠" },
     ],
   },
+  lando: {
+    id: "lando",
+    name: "Lando Calrissian",
+    title: "Baron Administrator",
+    episodeIds: ["ep5"],
+    color: "#3a4d78",
+    accent: "#f0c14a",
+    maxHp: 115,
+    speed: 150,
+    radius: 12,
+    weapon: "blaster",
+    abilities: [
+      { key: "Q", id: "twin", name: "Twin Shot", short: "Twin", cooldown: 0.26, icon: "➤" },
+      { key: "W", id: "flare", name: "Stun Flare", short: "Flare", cooldown: 5.2, icon: "✹" },
+      { key: "E", id: "smoke", name: "Smoke Screen", short: "Smoke", cooldown: 9, icon: "☁" },
+      { key: "R", id: "dash", name: "Cape Dash", short: "Dash", cooldown: 4.2, icon: "↠" },
+    ],
+  },
+  lukebespin: {
+    id: "lukebespin",
+    name: "Luke Skywalker",
+    title: "Bespin Jedi",
+    episodeIds: ["ep5"],
+    color: "#2c3344",
+    accent: "#6ec8ff",
+    maxHp: 130,
+    speed: 150,
+    radius: 13,
+    weapon: "saber",
+    saberColor: "#6ec8ff",
+    abilities: [
+      { key: "Q", id: "saber", name: "Saber Strike", short: "Cleave", cooldown: 0.42, icon: "⚔" },
+      { key: "W", id: "push", name: "Force Push", short: "Push", cooldown: 5.2, icon: "〰" },
+      { key: "E", id: "sense", name: "Force Sense", short: "Sense", cooldown: 10, icon: "◉" },
+      { key: "R", id: "deflect", name: "Deflect", short: "Guard", cooldown: 7, icon: "◈" },
+    ],
+  },
 };
 
-export const ROSTER: CharacterId[] = ["luke", "leia", "han", "chewie", "obiwan", "r2", "c3po"];
+export const ROSTER: CharacterId[] = ["luke", "leia", "han", "chewie", "obiwan", "r2", "c3po", "lando", "lukebespin"];
+
+export const EP5_SQUADS: Record<1 | 2 | 3, CharacterId[]> = {
+  1: ["luke", "han", "leia", "chewie", "r2", "c3po"],
+  2: ["lando", "leia", "chewie", "r2", "c3po"],
+  3: ["lukebespin", "lando", "leia", "chewie", "r2"],
+};
 
 export function charactersForEpisode(episodeId: string): CharacterDef[] {
   return ROSTER.map((id) => CHARACTERS[id]).filter((c) => c.episodeIds.includes(episodeId));

@@ -5,6 +5,7 @@ import type { InputState } from "../input";
 import { clamp, dist, rand } from "./math";
 
 export interface TrenchHud {
+  mode: "trench" | "hoth";
   score: number;
   time: number;
   shield: number;
@@ -41,7 +42,7 @@ interface Foe {
   z: number;
   hp: number;
   maxHp: number;
-  kind: "tie" | "vader" | "turret";
+  kind: "tie" | "vader" | "turret" | "snow" | "atat";
   cd: number;
 }
 
@@ -81,10 +82,19 @@ export class TrenchRun {
   wingmen: { x: number; y: number }[] = [];
   difficulty: Difficulty;
   tune: DifficultyTune;
+  mode: "trench" | "hoth" = "trench";
+  atatHp = 0;
+  atatMax = 0;
 
-  constructor(wingmanCount = 0, difficulty: Difficulty = "knight") {
+  constructor(wingmanCount = 0, difficulty: Difficulty = "knight", mode: "trench" | "hoth" = "trench") {
     this.difficulty = difficulty;
     this.tune = tuneFor(difficulty);
+    this.mode = mode;
+    if (mode === "hoth") {
+      this.distance = 62000;
+      this.atatMax = Math.round(220 * this.tune.trenchHp);
+      this.atatHp = this.atatMax;
+    }
     for (let i = 0; i < 6; i++) this.spawnTurret(true);
     for (let i = 0; i < wingmanCount; i++) this.wingmen.push({ x: (i - 0.5) * 1.4, y: 0.4 });
   }
@@ -101,6 +111,20 @@ export class TrenchRun {
       maxHp: hp,
       kind: "turret",
       cd: rand(1.1, 2.2) * this.tune.trenchFireRate,
+    });
+  }
+
+  private spawnSnow(): void {
+    const hp = Math.round(20 * this.tune.trenchHp);
+    this.foes.push({
+      id: `snow-${Math.random().toString(36).slice(2, 8)}`,
+      x: rand(-2.2, 2.2),
+      y: rand(-1.2, 0.7),
+      z: rand(128, 176),
+      hp,
+      maxHp: hp,
+      kind: "snow",
+      cd: rand(0.9, 1.6) * this.tune.trenchFireRate,
     });
   }
 
@@ -121,11 +145,11 @@ export class TrenchRun {
 
   private launchTorpedo(): void {
     if (this.torpedoes <= 0) {
-      this.message = "NO TORPEDOES LEFT";
+      this.message = this.mode === "hoth" ? "NO TOW CABLE LEFT" : "NO TORPEDOES LEFT";
       return;
     }
     if (!this.locked) {
-      this.message = "TARGETING COMPUTER NOT LOCKED";
+      this.message = this.mode === "hoth" ? "TOW CABLE NOT LOCKED" : "TARGETING COMPUTER NOT LOCKED";
       return;
     }
     this.torpedoes -= 1;
@@ -152,7 +176,10 @@ export class TrenchRun {
     this.heading = this.x * 12;
 
     this.distance = Math.max(0, this.distance - this.speed * dt * 18);
-    this.locked = this.distance < 3200 && Math.abs(this.x) < 0.85 && Math.abs(this.y) < 0.7;
+    this.locked =
+      this.mode === "hoth"
+        ? this.distance < 4200 && this.atatHp <= this.atatMax * 0.55 && Math.abs(this.x) < 1.05 && Math.abs(this.y) < 0.85
+        : this.distance < 3200 && Math.abs(this.x) < 0.85 && Math.abs(this.y) < 0.7;
 
     if (input.firing && this.locked && this.torpCd <= 0) {
       this.launchTorpedo();
@@ -211,11 +238,16 @@ export class TrenchRun {
             }
           }
         }
-        if (b.torpedo && this.locked && b.z > 18 && this.distance < 3600) {
+        if (b.torpedo && this.locked && b.z > 18 && this.distance < (this.mode === "hoth" ? 4600 : 3600)) {
           this.won = true;
           this.score += 5000;
-          this.message = "THERMAL EXHAUST PORT DESTROYED";
+          this.message = this.mode === "hoth" ? "AT-AT TOPPLED" : "THERMAL EXHAUST PORT DESTROYED";
           audio.explosion();
+        }
+        if (this.mode === "hoth" && !b.torpedo && this.distance < 18000 && b.z > 16 && b.z < 40) {
+          this.atatHp = Math.max(0, this.atatHp - 8);
+          b.z = 999;
+          this.message = this.atatHp <= this.atatMax * 0.55 ? "LEGS WEAKENED — LOCK TOW CABLE" : "AT-AT LEGS HIT";
         }
       } else if (b.z < 5 && b.z > 1 && dist(b.x, b.y, this.x, this.y) < 0.7) {
         this.shield -= 8 * this.tune.trenchDamage;
@@ -237,10 +269,12 @@ export class TrenchRun {
       const turretCap = sector === 1 ? 5 : sector === 2 ? 9 : 7;
       const tieCap = sector === 1 ? 2 : sector === 2 ? 4 : 3;
       if (this.foes.filter((f) => f.kind === "turret").length < turretCap) this.spawnTurret();
-      if (this.graceT <= 0 && this.foes.filter((f) => f.kind === "tie").length < tieCap) this.spawnTie(false);
+      if (this.mode === "hoth") {
+        if (this.graceT <= 0 && this.foes.filter((f) => f.kind === "snow").length < tieCap) this.spawnSnow();
+      } else if (this.graceT <= 0 && this.foes.filter((f) => f.kind === "tie").length < tieCap) this.spawnTie(false);
       this.spawnT = sector === 2 ? 1.25 : 1.7;
     }
-    if (!this.vaderSpawned && sector === 3) {
+    if (this.mode !== "hoth" && !this.vaderSpawned && sector === 3) {
       this.spawnTie(true);
       this.spawnTie(false);
       this.spawnTie(false);
@@ -250,18 +284,25 @@ export class TrenchRun {
     if (this.shield < 100) this.shield = Math.min(100, this.shield + this.tune.trenchRegen * dt);
     if (this.shield <= 0) {
       this.lost = true;
-      this.message = "X-WING DESTROYED";
-      this.failReason = "Shields depleted. Trench fire destroyed the X-Wing before the exhaust port.";
+      this.message = this.mode === "hoth" ? "SNOWSPEEDER DOWN" : "X-WING DESTROYED";
+      this.failReason =
+        this.mode === "hoth"
+          ? "Shields depleted. The snowspeeder was shot down before the tow-cable takedown."
+          : "Shields depleted. Trench fire destroyed the X-Wing before the exhaust port.";
     }
     if (this.distance <= 0 && !this.won) {
       this.lost = true;
-      this.message = "MISSED THE EXHAUST PORT";
-      this.failReason = "The exhaust port was missed. Align the reticle and fire a proton torpedo during the lock window.";
+      this.message = this.mode === "hoth" ? "AT-AT STILL STANDING" : "MISSED THE EXHAUST PORT";
+      this.failReason =
+        this.mode === "hoth"
+          ? "The AT-AT was not toppled. Weaken the legs, align the reticle, and fire the tow cable during the lock window."
+          : "The exhaust port was missed. Align the reticle and fire a proton torpedo during the lock window.";
     }
   }
 
   hud(): TrenchHud {
     return {
+      mode: this.mode,
       score: this.score,
       time: this.time,
       shield: Math.max(0, this.shield),
@@ -276,18 +317,30 @@ export class TrenchRun {
       difficulty: this.tune.short,
       failReason: this.failReason,
       torpedoReady: this.locked && this.torpedoes > 0,
-      reticleLabel: this.locked ? "LOCKED" : this.distance < 2200 ? "ALIGN RETICLE" : "TRENCH",
-      distanceMeter: `EXHAUST PORT ${Math.round(this.distance)}m`,
-      sectorLabel: this.sector() === 3 ? "SECTOR 3/3 — VADER" : `SECTOR ${this.sector()}/3`,
+      reticleLabel: this.locked ? "LOCKED" : this.distance < (this.mode === "hoth" ? 4200 : 2200) ? "ALIGN RETICLE" : this.mode === "hoth" ? "ICE PLAINS" : "TRENCH",
+      distanceMeter: this.mode === "hoth" ? `AT-AT ${Math.round(this.distance)}m` : `EXHAUST PORT ${Math.round(this.distance)}m`,
+      sectorLabel: this.mode === "hoth" ? (this.sector() === 3 ? "SECTOR 3/3 — AT-AT" : `SECTOR ${this.sector()}/3`) : this.sector() === 3 ? "SECTOR 3/3 — VADER" : `SECTOR ${this.sector()}/3`,
       objectiveLine: this.locked
-        ? "TARGET LOCKED! TAP TORPEDO OR FIRE!"
-        : this.distance < 3200
-          ? "EXHAUST PORT AHEAD — ALIGN RETICLE"
-          : this.sector() === 3
-            ? "SECTOR 3/3 — VADER'S WINGMEN, THEN LOCK ON"
-            : this.sector() === 2
-              ? "SECTOR 2/3 — TURRET GAUNTLET"
-              : "SECTOR 1/3 — OUTER TRENCH APPROACH",
+        ? this.mode === "hoth"
+          ? "TOW CABLE LOCKED! TAP TORPEDO OR FIRE!"
+          : "TARGET LOCKED! TAP TORPEDO OR FIRE!"
+        : this.mode === "hoth"
+          ? this.distance < 4200
+            ? this.atatHp <= this.atatMax * 0.55
+              ? "AT-AT LEGS WEAK — ALIGN AND FIRE TOW CABLE"
+              : "BLAST THE AT-AT LEGS"
+            : this.sector() === 3
+              ? "SECTOR 3/3 — AT-AT AHEAD, WEAKEN THE LEGS"
+              : this.sector() === 2
+                ? "SECTOR 2/3 — TURRET AND SNOWTROOPER FIRE"
+                : "SECTOR 1/3 — SNOWSPEEDER APPROACH"
+          : this.distance < 3200
+            ? "EXHAUST PORT AHEAD — ALIGN RETICLE"
+            : this.sector() === 3
+              ? "SECTOR 3/3 — VADER'S WINGMEN, THEN LOCK ON"
+              : this.sector() === 2
+                ? "SECTOR 2/3 — TURRET GAUNTLET"
+                : "SECTOR 1/3 — OUTER TRENCH APPROACH",
     };
   }
 

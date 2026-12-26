@@ -57,6 +57,7 @@ export class NetClient {
   private hostConn: DataConnection | null = null;
   private guestConns = new Map<string, DataConnection>();
   private hostName = "Rebel Host";
+  episodeId = "ep4";
   private guestName = "Rebel Pilot";
   private peerPlayers: LobbyPlayer[] = [];
 
@@ -197,7 +198,8 @@ export class NetClient {
     }
   }
 
-  async createRoom(name: string): Promise<boolean> {
+  async createRoom(name: string, episodeId = "ep4"): Promise<boolean> {
+    this.episodeId = episodeId === "ep5" ? "ep5" : "ep4";
     const ok = await this.connect();
     if (!ok) {
       this.lastError = "Co-op is offline. Solo play still works.";
@@ -229,7 +231,7 @@ export class NetClient {
       code,
       started: this.room?.started ?? false,
       act: 1,
-      episodeId: "ep4",
+      episodeId: this.episodeId,
       freePlay: false,
       players: this.peerPlayers.map((p) => ({ ...p, you: youHost ? p.host : !p.host })),
     };
@@ -257,7 +259,7 @@ export class NetClient {
           players: this.peerPlayers,
           started: false,
           act: 1,
-          episodeId: "ep4",
+          episodeId: this.episodeId,
           freePlay: false,
         };
         this.lobbyStatus = "Waiting for partner";
