@@ -49,9 +49,13 @@ export interface Actor {
   attackCd: number;
   aiT: number;
   controlled: boolean;
+  fade?: number;
+  tx?: number;
+  ty?: number;
 }
 
 export interface Shot {
+  id: number;
   x: number;
   y: number;
   vx: number;
@@ -65,6 +69,7 @@ export interface Shot {
 }
 
 export interface Fx {
+  id: number;
   x: number;
   y: number;
   life: number;
@@ -113,7 +118,11 @@ export class GroundMission {
   lost = false;
   message = "";
   senseT = 0;
-  smoke: { x: number; y: number; t: number }[] = [];
+  smoke: { id: number; x: number; y: number; t: number }[] = [];
+  private nextShotId = 1;
+  private nextFxId = 1;
+  private nextSmokeId = 1;
+  private staticSnap = "";
   banner: string;
   objective: string;
   aimProjector: ((sx: number, sy: number, viewW: number, viewH: number) => { x: number; y: number }) | null = null;
@@ -504,7 +513,7 @@ export class GroundMission {
         const spot = this.safeFollowSpot(current);
         next.x = spot?.x ?? current.x;
         next.y = spot?.y ?? current.y;
-        this.fx.push({ x: next.x, y: next.y, life: 0.28, max: 0.28, kind: "ring", color: "#b9f3ff" });
+        this.fx.push({ id: this.nextFxId++, x: next.x, y: next.y, life: 0.28, max: 0.28, kind: "ring", color: "#b9f3ff" });
       }
       this.partner = this.active;
       this.active = i;
@@ -518,7 +527,7 @@ export class GroundMission {
       next.y = y;
       next.invuln = Math.max(next.invuln, 0.45);
       this.active = i;
-      this.fx.push({ x, y, life: 0.35, max: 0.35, kind: "ring", color: "#7ee7ff" });
+      this.fx.push({ id: this.nextFxId++, x, y, life: 0.35, max: 0.35, kind: "ring", color: "#7ee7ff" });
     }
     this.actors.forEach((a) => {
       if (a.kind === "hero") a.controlled = a.id === `p${this.active}`;
@@ -607,6 +616,10 @@ export class GroundMission {
       s.t -= dt;
       return s.t > 0;
     });
+    for (const a of this.actors) {
+      if (a.team === "empire" && a.down) a.fade = (a.fade ?? 1.2) - dt;
+    }
+    this.actors = this.actors.filter((a) => !(a.team === "empire" && a.down && (a.fade ?? 0) <= 0));
 
     this.followCam(dt);
 
@@ -828,7 +841,7 @@ export class GroundMission {
     a.x = spot.x;
     a.y = spot.y;
     a.invuln = Math.max(a.invuln, 0.35);
-    this.fx.push({ x: spot.x, y: spot.y, life: 0.28, max: 0.28, kind: "ring", color: "#b9f3ff" });
+    this.fx.push({ id: this.nextFxId++, x: spot.x, y: spot.y, life: 0.28, max: 0.28, kind: "ring", color: "#b9f3ff" });
     this.followMem.set(a.id, { x: a.x, y: a.y, t: this.time, behindT: 0 });
   }
 
@@ -1212,7 +1225,7 @@ export class GroundMission {
       if (enemy) {
         enemy.stun = 2.2;
         this.hurt(enemy, this.outgoing(a, 16), a);
-        this.smoke.push({ x: enemy.x, y: enemy.y, t: 3.2 });
+        this.smoke.push({ id: this.nextSmokeId++, x: enemy.x, y: enemy.y, t: 3.2 });
       }
       audio.clash();
     } else if (id === "dl44" || id === "precision") {
@@ -1222,6 +1235,7 @@ export class GroundMission {
       for (let i = -2; i <= 2; i++) {
         const ang = a.facing + i * 0.16;
         this.shots.push({
+          id: this.nextShotId++,
           x: a.x,
           y: a.y,
           vx: Math.cos(ang) * 11,
@@ -1267,7 +1281,7 @@ export class GroundMission {
       if (enemy) {
         enemy.stun = 2.4;
         this.hurt(enemy, this.outgoing(a, 12), a);
-        this.fx.push({ x: a.x, y: a.y, tx: enemy.x, ty: enemy.y, life: 0.2, max: 0.2, kind: "beam", color: "#7ee7ff" });
+        this.fx.push({ id: this.nextFxId++, x: a.x, y: a.y, tx: enemy.x, ty: enemy.y, life: 0.2, max: 0.2, kind: "beam", color: "#7ee7ff" });
       }
       audio.clash();
     } else if (id === "rally") {
@@ -1284,7 +1298,7 @@ export class GroundMission {
         a.cd[index] = 0.12;
       }
     } else if (id === "smoke") {
-      this.smoke.push({ x: a.x, y: a.y, t: 4.5 });
+      this.smoke.push({ id: this.nextSmokeId++, x: a.x, y: a.y, t: 4.5 });
       audio.force();
     } else if (id === "chatter") {
       a.buff = 4;
@@ -1304,6 +1318,7 @@ export class GroundMission {
     if (!term) return false;
     term.progress += amount;
     this.fx.push({
+      id: this.nextFxId++,
       x: a.x,
       y: a.y,
       tx: term.x + 0.5,
@@ -1358,6 +1373,7 @@ export class GroundMission {
   private slashArc(a: Actor): void {
     const color = a.charId ? CHARACTERS[a.charId].saberColor ?? "#7ad0ff" : "#7ad0ff";
     this.fx.push({
+      id: this.nextFxId++,
       x: a.x,
       y: a.y,
       life: 0.24,
@@ -1404,6 +1420,7 @@ export class GroundMission {
     }
     const n = norm(tx - a.x, ty - a.y);
     this.shots.push({
+      id: this.nextShotId++,
       x: a.x,
       y: a.y,
       vx: n.x * 12,
@@ -1466,6 +1483,7 @@ export class GroundMission {
     if (a.hp <= 0) {
       a.hp = 0;
       a.down = true;
+      if (a.team === "empire") a.fade = 1.2;
       this.burst(a.x, a.y, a.team === "empire" ? "#ffb347" : "#7ee7ff", "boom");
       if (a.team === "empire") audio.explosion();
     }
@@ -1481,7 +1499,7 @@ export class GroundMission {
   }
 
   private burst(x: number, y: number, color: string, kind: Fx["kind"]): void {
-    this.fx.push({ x, y, life: 0.35, max: 0.35, kind, color });
+    this.fx.push({ id: this.nextFxId++, x, y, life: 0.35, max: 0.35, kind, color });
   }
 
   private updateTerminals(dt: number): void {
@@ -1855,63 +1873,181 @@ export class GroundMission {
   }
 
   snapshot(): unknown {
-    return {
-      actors: this.actors,
-      shots: this.shots,
-      terminals: this.terminals,
-      doorOpen: this.doorOpen,
+    const r = (n: number) => Math.round(n * 100) / 100;
+    const staticState = {
+      terminals: this.terminals.map((t) => ({ x: t.x, y: t.y, p: Math.round(t.progress), d: t.done ? 1 : 0, l: t.label })),
       doorsOpen: this.doorsOpen,
-      leiaRescued: this.leiaRescued,
-      vaderHold: this.vaderHold,
-      vaderSpawned: this.vaderSpawned,
+      doorOpen: this.doorOpen ? 1 : 0,
+      leiaRescued: this.leiaRescued ? 1 : 0,
       stage: this.stage,
-      partner: this.partner,
       squad: this.squad,
       pickups: this.pickups,
-      won: this.won,
-      lost: this.lost,
-      active: this.active,
-      difficulty: this.difficulty,
-      speederLaunch: this.speederLaunch,
-      falconLaunch: this.falconLaunch,
+    };
+    const key = JSON.stringify(staticState);
+    const includeStatic = key !== this.staticSnap;
+    if (includeStatic) this.staticSnap = key;
+    return {
+      a: this.actors
+        .filter((actor) => !actor.down || actor.kind === "hero")
+        .map((actor) => ({
+          i: actor.id,
+          k: actor.kind,
+          c: actor.charId,
+          x: r(actor.x),
+          y: r(actor.y),
+          h: Math.round(actor.hp),
+          m: actor.maxHp,
+          f: r(actor.facing),
+          d: actor.down ? 1 : 0,
+          o: actor.onField ? 1 : 0,
+          t: actor.team,
+        })),
+      s: this.shots.map((shot) => ({
+        i: shot.id,
+        x: r(shot.x),
+        y: r(shot.y),
+        vx: r(shot.vx),
+        vy: r(shot.vy),
+        c: shot.color,
+        t: shot.team,
+      })),
+      fx: this.fx.map((f) => ({ i: f.id, x: r(f.x), y: r(f.y), l: r(f.life), m: f.max, k: f.kind, c: f.color, tx: f.tx, ty: f.ty, f: f.facing })),
+      st: includeStatic ? staticState : undefined,
+      p: this.partner,
+      ac: this.active,
+      w: this.won ? 1 : 0,
+      ls: this.lost ? 1 : 0,
+      sl: this.speederLaunch ? 1 : 0,
+      fl: this.falconLaunch ? 1 : 0,
     };
   }
 
-  applySnapshot(data: {
-    actors: Actor[];
-    shots: Shot[];
-    terminals: Terminal[];
-    doorOpen: boolean;
-    doorsOpen?: boolean[];
-    leiaRescued: boolean;
-    vaderHold: number;
-    vaderSpawned?: boolean;
-    stage?: number;
-    partner?: number;
-    squad?: CharacterId[];
-    pickups?: { x: number; y: number; taken: boolean }[];
-    won: boolean;
-    lost: boolean;
-    active?: number;
-    speederLaunch?: boolean;
-    falconLaunch?: boolean;
-  }): void {
+  applySnapshot(data: Record<string, unknown>): void {
+    if (data.sl) this.speederLaunch = true;
+    if (data.fl) this.falconLaunch = true;
     if (data.speederLaunch) this.speederLaunch = true;
     if (data.falconLaunch) this.falconLaunch = true;
-    this.actors = data.actors;
-    this.shots = data.shots;
-    this.terminals = data.terminals;
-    this.doorOpen = data.doorOpen;
-    if (data.doorsOpen) this.doorsOpen = data.doorsOpen;
-    this.leiaRescued = data.leiaRescued;
-    this.vaderHold = data.vaderHold;
-    if (typeof data.vaderSpawned === "boolean") this.vaderSpawned = data.vaderSpawned;
-    if (typeof data.stage === "number") this.stage = data.stage;
+    const prevActors = new Map(this.actors.map((actor) => [actor.id, actor]));
+    const prevShots = new Map(this.shots.map((shot) => [shot.id, shot]));
+    if (Array.isArray(data.a)) {
+      this.actors = (data.a as Record<string, unknown>[]).map((row) => {
+        const id = String(row.i);
+        const prev = prevActors.get(id);
+        const x = Number(row.x);
+        const y = Number(row.y);
+        return {
+          id,
+          team: row.t === "empire" ? "empire" : "rebel",
+          kind: row.k as Actor["kind"],
+          charId: typeof row.c === "string" ? (row.c as CharacterId) : prev?.charId,
+          x: prev?.x ?? x,
+          y: prev?.y ?? y,
+          tx: x,
+          ty: y,
+          hp: Number(row.h),
+          maxHp: Number(row.m),
+          r: prev?.r ?? 0.4,
+          speed: prev?.speed ?? 3,
+          facing: Number(row.f),
+          cd: prev?.cd ?? [0, 0, 0, 0],
+          stun: 0,
+          deflect: 0,
+          invuln: 0,
+          buff: 0,
+          shield: 0,
+          down: row.d === 1,
+          attackCd: 0,
+          aiT: 0,
+          controlled: prev?.controlled ?? false,
+          onField: row.o !== 0,
+        };
+      });
+    } else if (Array.isArray(data.actors)) {
+      this.actors = data.actors as Actor[];
+    }
+    if (Array.isArray(data.s)) {
+      this.shots = (data.s as Record<string, unknown>[]).map((row) => {
+        const id = Number(row.i);
+        const prev = prevShots.get(id);
+        const x = Number(row.x);
+        const y = Number(row.y);
+        return {
+          id,
+          x: prev?.x ?? x,
+          y: prev?.y ?? y,
+          vx: Number(row.vx),
+          vy: Number(row.vy),
+          life: 1,
+          dmg: 0,
+          team: row.t === "empire" ? "empire" : "rebel",
+          color: String(row.c ?? "#ff4d4d"),
+          reflectable: false,
+          tx: x,
+          ty: y,
+        } as Shot & { tx: number; ty: number };
+      });
+    } else if (Array.isArray(data.shots)) {
+      this.shots = data.shots as Shot[];
+    }
+    if (Array.isArray(data.fx)) {
+      this.fx = (data.fx as Record<string, unknown>[]).map((row) => ({
+        id: Number(row.i),
+        x: Number(row.x),
+        y: Number(row.y),
+        life: Number(row.l),
+        max: Number(row.m),
+        kind: row.k as Fx["kind"],
+        color: String(row.c ?? "#ffffff"),
+        tx: typeof row.tx === "number" ? row.tx : undefined,
+        ty: typeof row.ty === "number" ? row.ty : undefined,
+        facing: typeof row.f === "number" ? row.f : undefined,
+      }));
+    }
+    const st = data.st as
+      | {
+          terminals: { x: number; y: number; p: number; d: number; l: string }[];
+          doorsOpen: boolean[];
+          doorOpen: number;
+          leiaRescued: number;
+          stage: number;
+          squad: CharacterId[];
+          pickups: { x: number; y: number; taken: boolean }[];
+        }
+      | undefined;
+    if (st) {
+      this.terminals = st.terminals.map((t) => ({ x: t.x, y: t.y, progress: t.p, done: t.d === 1, label: t.l }));
+      this.doorsOpen = st.doorsOpen;
+      this.doorOpen = st.doorOpen === 1;
+      this.leiaRescued = st.leiaRescued === 1;
+      this.stage = st.stage;
+      this.squad = st.squad;
+      this.pickups = st.pickups;
+    } else if (Array.isArray(data.terminals)) {
+      this.terminals = data.terminals as Terminal[];
+      if (typeof data.doorOpen === "boolean") this.doorOpen = data.doorOpen;
+      if (Array.isArray(data.doorsOpen)) this.doorsOpen = data.doorsOpen as boolean[];
+    }
+    if (typeof data.p === "number") this.partner = data.p;
+    if (typeof data.ac === "number") this.active = data.ac;
     if (typeof data.partner === "number") this.partner = data.partner;
-    if (data.squad) this.squad = data.squad;
-    if (data.pickups) this.pickups = data.pickups;
     if (typeof data.active === "number") this.active = data.active;
-    this.won = data.won;
-    this.lost = data.lost;
+    if (typeof data.stage === "number") this.stage = data.stage;
+    this.won = data.w === 1 || data.won === true;
+    this.lost = data.ls === 1 || data.lost === true;
+  }
+
+  interpolateGuest(dt: number): void {
+    const k = Math.min(1, dt * 14);
+    for (const actor of this.actors) {
+      if (actor.tx === undefined || actor.ty === undefined) continue;
+      actor.x += (actor.tx - actor.x) * k;
+      actor.y += (actor.ty - actor.y) * k;
+    }
+    for (const shot of this.shots) {
+      const target = shot as Shot & { tx?: number; ty?: number };
+      if (target.tx === undefined || target.ty === undefined) continue;
+      shot.x += (target.tx - shot.x) * k;
+      shot.y += (target.ty - shot.y) * k;
+    }
   }
 }

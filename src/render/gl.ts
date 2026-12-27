@@ -10,16 +10,32 @@ export function hasWebGL(): boolean {
   }
 }
 
+function isTouchDevice(): boolean {
+  return window.matchMedia?.("(pointer: coarse)").matches || navigator.maxTouchPoints > 0;
+}
+
 export class GLHost {
   readonly renderer: THREE.WebGLRenderer;
   readonly canvas: HTMLCanvasElement;
+  readonly mobile: boolean;
+  private pixelRatio: number;
+  private frame = 0;
+  private lastScaleAt = 0;
 
   constructor(canvas: HTMLCanvasElement) {
     this.canvas = canvas;
-    this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: false, powerPreference: "high-performance" });
-    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
-    this.renderer.shadowMap.enabled = true;
-    this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    this.mobile = isTouchDevice();
+    this.pixelRatio = this.mobile ? 1.25 : 1.5;
+    this.renderer = new THREE.WebGLRenderer({
+      canvas,
+      antialias: !this.mobile,
+      alpha: false,
+      powerPreference: "high-performance",
+    });
+    this.renderer.setPixelRatio(this.pixelRatio);
+    this.renderer.shadowMap.enabled = false;
+    this.renderer.shadowMap.type = THREE.BasicShadowMap;
+    this.renderer.shadowMap.autoUpdate = false;
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
     this.renderer.toneMappingExposure = 1.28;
@@ -30,10 +46,29 @@ export class GLHost {
     const vv = window.visualViewport;
     const w = Math.max(1, Math.round(vv?.width ?? window.innerWidth));
     const h = Math.max(1, Math.round(vv?.height ?? window.innerHeight));
-    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+    this.renderer.setPixelRatio(this.pixelRatio);
     this.renderer.setSize(w, h, false);
     this.canvas.style.width = `${w}px`;
     this.canvas.style.height = `${h}px`;
+  }
+
+  noteFrame(frameMs: number): void {
+    this.frame += 1;
+    const floor = this.mobile ? 1 : 1.15;
+    const ceil = this.mobile ? 1.35 : 1.5;
+    const now = performance.now();
+    if (now - this.lastScaleAt > 800 && frameMs < 250) {
+      if (frameMs > 22 && this.pixelRatio > floor) {
+        this.pixelRatio = Math.max(floor, this.pixelRatio - 0.1);
+        this.lastScaleAt = now;
+        this.resize();
+      } else if (frameMs < 14 && this.pixelRatio < ceil) {
+        this.pixelRatio = Math.min(ceil, this.pixelRatio + 0.05);
+        this.lastScaleAt = now;
+        this.resize();
+      }
+    }
+    if (this.renderer.shadowMap.enabled) this.renderer.shadowMap.needsUpdate = this.frame % 3 === 0;
   }
 
   render(scene: THREE.Scene, camera: THREE.Camera): void {

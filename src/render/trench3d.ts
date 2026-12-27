@@ -10,8 +10,9 @@ export class TrenchRenderer {
   private root = new THREE.Group();
   private player = createXWing();
   private wingmen: THREE.Group[] = [];
-  private foes = new Map<object, THREE.Group>();
-  private bolts = new Map<object, THREE.Mesh>();
+  private foes = new Map<string, THREE.Group>();
+  private bolts = new Map<number, THREE.Mesh>();
+  private boltPool: THREE.Mesh[] = [];
   private sparks: THREE.Mesh[] = [];
   private trench: THREE.Group | null = null;
   private port: THREE.Group | null = null;
@@ -90,15 +91,15 @@ export class TrenchRenderer {
       mesh.rotation.z = this.player.rotation.z * 0.7;
     });
 
-    const seen = new Set<object>();
+    const seen = new Set<string>();
     for (const foe of game.foes) {
-      seen.add(foe);
-      let mesh = this.foes.get(foe);
+      seen.add(foe.id);
+      let mesh = this.foes.get(foe.id);
       if (!mesh) {
         mesh = foe.kind === "turret" || foe.kind === "snow" ? createTurret() : createTie(foe.kind === "vader");
         mesh.scale.setScalar(foe.kind === "turret" ? 1.55 : foe.kind === "snow" ? 1.15 : foe.kind === "vader" ? 2.35 : 2.15);
         this.root.add(mesh);
-        this.foes.set(foe, mesh);
+        this.foes.set(foe.id, mesh);
       }
       mesh.position.set(foe.x, foe.y, -foe.z);
       if (foe.kind === "turret" || foe.kind === "snow") mesh.rotation.y = foe.x < 0 ? Math.PI / 2 : -Math.PI / 2;
@@ -115,45 +116,54 @@ export class TrenchRenderer {
       }
     }
 
-    const liveBolts = new Set<object>(game.bolts);
+    const liveBolts = new Set<number>();
     for (const bolt of game.bolts) {
-      let mesh = this.bolts.get(bolt);
+      liveBolts.add(bolt.id);
+      let mesh = this.bolts.get(bolt.id);
       if (!mesh) {
         const color = bolt.torpedo ? "#ffe08a" : bolt.team === "rebel" ? "#ff4d6a" : "#39ff7a";
-        mesh = new THREE.Mesh(
+        mesh = this.boltPool.pop() ?? new THREE.Mesh(
           this.boltGeo,
           new THREE.MeshStandardMaterial({ color, emissive: color, emissiveIntensity: 3.2 }),
         );
+        const mat = mesh.material as THREE.MeshStandardMaterial;
+        mat.color.set(color);
+        mat.emissive.set(color);
         if (bolt.torpedo) mesh.scale.set(2.1, 2.4, 2.1);
         else if (bolt.team === "rebel") mesh.scale.set(1.35, 1.45, 1.35);
+        else mesh.scale.set(1, 1, 1);
+        mesh.visible = true;
         this.root.add(mesh);
-        this.bolts.set(bolt, mesh);
+        this.bolts.set(bolt.id, mesh);
       }
       mesh.position.set(bolt.x, bolt.y, -bolt.z);
       mesh.rotation.x = Math.PI / 2;
     }
-    for (const [bolt, mesh] of this.bolts) {
-      if (!liveBolts.has(bolt)) {
-        this.root.remove(mesh);
-        (mesh.material as THREE.Material).dispose();
-        this.bolts.delete(bolt);
+    for (const [id, mesh] of this.bolts) {
+      if (!liveBolts.has(id)) {
+        mesh.visible = false;
+        this.bolts.delete(id);
+        this.boltPool.push(mesh);
       }
     }
 
-    for (const spark of this.sparks) {
-      this.root.remove(spark);
-      (spark.material as THREE.Material).dispose();
-    }
-    this.sparks = [];
-    for (const s of game.sparks) {
+    while (this.sparks.length < game.sparks.length) {
       const mesh = new THREE.Mesh(
         this.sparkGeo,
-        new THREE.MeshStandardMaterial({ color: s.color, emissive: s.color, emissiveIntensity: 3.2 }),
+        new THREE.MeshStandardMaterial({ color: "#ffe08a", emissive: "#ffe08a", emissiveIntensity: 3.2 }),
       );
-      mesh.position.set(s.x, s.y, -s.z);
       this.root.add(mesh);
       this.sparks.push(mesh);
     }
+    this.sparks.forEach((mesh, i) => {
+      const spark = game.sparks[i];
+      mesh.visible = Boolean(spark);
+      if (!spark) return;
+      const mat = mesh.material as THREE.MeshStandardMaterial;
+      mat.color.set(spark.color);
+      mat.emissive.set(spark.color);
+      mesh.position.set(spark.x, spark.y, -spark.z);
+    });
 
     if (this.port && game.mode === "hoth") {
       this.port.visible = true;
@@ -367,30 +377,57 @@ export class TrenchRenderer {
 
     const greebleMat = new THREE.MeshStandardMaterial({ color: "#5c6776", metalness: 0.52, roughness: 0.38 });
     const ribMat = new THREE.MeshStandardMaterial({ color: "#3e4856", metalness: 0.5, roughness: 0.4 });
+    const greebleGeo = new THREE.BoxGeometry(0.48, 0.95, 1.6);
+    const ribGeo = new THREE.BoxGeometry(0.14, 9.2, 0.2);
+    const towerGeo = new THREE.BoxGeometry(1.4, 1.4, 1.8);
+    const stripGeo = new THREE.BoxGeometry(0.08, 2.1, 0.08);
+    const slots = Math.ceil((200 - 6) / 5);
+    const greebles = new THREE.InstancedMesh(greebleGeo, greebleMat, slots * 2);
+    const ribs = new THREE.InstancedMesh(ribGeo, ribMat, slots * 2);
+    const towers = new THREE.InstancedMesh(towerGeo, greebleMat, slots * 2);
+    const stripSlots = Math.ceil((196 - 8) / 7);
+    const strips = new THREE.InstancedMesh(stripGeo, new THREE.MeshStandardMaterial({ color: "#dfe7f5", emissive: "#cfe0ff", emissiveIntensity: 1.85, toneMapped: false }), stripSlots * 2);
+    const dummy = new THREE.Object3D();
+    let gi = 0;
     for (let z = -6; z > -200; z -= 5) {
-      const boxL = new THREE.Mesh(new THREE.BoxGeometry(0.48, 0.95, 1.6), greebleMat);
-      boxL.position.set(-3.82, -0.55 + ((Math.abs(z) / 5) % 5) * 0.7, z);
-      const boxR = boxL.clone();
-      boxR.position.x = 3.82;
-      const ribL = new THREE.Mesh(new THREE.BoxGeometry(0.14, 9.2, 0.2), ribMat);
-      ribL.position.set(-3.88, 2.1, z + 2.2);
-      const ribR = ribL.clone();
-      ribR.position.x = 3.88;
-      const towerL = new THREE.Mesh(new THREE.BoxGeometry(1.4, 1.1 + ((Math.abs(z) / 5) % 3) * 0.45, 1.8), greebleMat);
-      towerL.position.set(-9.4, 8.7, z);
-      const towerR = towerL.clone();
-      towerR.position.x = 9.4;
-      this.trench.add(boxL, boxR, ribL, ribR, towerL, towerR);
+      const y = -0.55 + ((Math.abs(z) / 5) % 5) * 0.7;
+      dummy.position.set(-3.82, y, z);
+      dummy.scale.set(1, 1, 1);
+      dummy.updateMatrix();
+      greebles.setMatrixAt(gi, dummy.matrix);
+      dummy.position.x = 3.82;
+      dummy.updateMatrix();
+      greebles.setMatrixAt(gi + 1, dummy.matrix);
+      dummy.position.set(-3.88, 2.1, z + 2.2);
+      dummy.updateMatrix();
+      ribs.setMatrixAt(gi, dummy.matrix);
+      dummy.position.x = 3.88;
+      dummy.updateMatrix();
+      ribs.setMatrixAt(gi + 1, dummy.matrix);
+      dummy.position.set(-9.4, 8.7, z);
+      dummy.scale.set(1, (1.1 + ((Math.abs(z) / 5) % 3) * 0.45) / 1.4, 1);
+      dummy.updateMatrix();
+      towers.setMatrixAt(gi, dummy.matrix);
+      dummy.position.x = 9.4;
+      dummy.updateMatrix();
+      towers.setMatrixAt(gi + 1, dummy.matrix);
+      gi += 2;
     }
-
-    const stripMat = new THREE.MeshStandardMaterial({ color: "#dfe7f5", emissive: "#cfe0ff", emissiveIntensity: 1.85, toneMapped: false });
+    let si = 0;
     for (let z = -8; z > -196; z -= 7) {
-      const l = new THREE.Mesh(new THREE.BoxGeometry(0.08, 2.1, 0.08), stripMat);
-      l.position.set(-3.86, 1.6, z);
-      const r = l.clone();
-      r.position.x = 3.86;
-      this.trench.add(l, r);
+      dummy.scale.set(1, 1, 1);
+      dummy.position.set(-3.86, 1.6, z);
+      dummy.updateMatrix();
+      strips.setMatrixAt(si++, dummy.matrix);
+      dummy.position.x = 3.86;
+      dummy.updateMatrix();
+      strips.setMatrixAt(si++, dummy.matrix);
     }
+    greebles.instanceMatrix.needsUpdate = true;
+    ribs.instanceMatrix.needsUpdate = true;
+    towers.instanceMatrix.needsUpdate = true;
+    strips.instanceMatrix.needsUpdate = true;
+    this.trench.add(greebles, ribs, towers, strips);
     this.root.add(this.trench);
     if (game.mode === "hoth") {
       this.trench.visible = false;
@@ -416,7 +453,7 @@ export class TrenchRenderer {
       new THREE.TorusGeometry(0.98, 0.08, 8, 24),
       new THREE.MeshStandardMaterial({ color: "#ffbf4a", emissive: "#ffbf4a", emissiveIntensity: 1.5, toneMapped: false }),
     );
-    const glow = new THREE.PointLight("#ffbf4a", 1.8, 16);
+    const glow = new THREE.PointLight("#ffbf4a", 1.2, 12);
     glow.name = "glow";
     this.port.add(core, ring, glow);
     if (game.mode === "hoth") {
@@ -457,9 +494,6 @@ export class TrenchRenderer {
     }
     this.root.add(this.player);
 
-    const engineLight = new THREE.PointLight("#ff4d8d", 1.1, 18);
-    engineLight.position.set(0, 0.4, 4.4);
-    this.root.add(engineLight);
     const trenchLight = new THREE.PointLight("#cfe0ff", 1.15, 32);
     trenchLight.position.set(0, 4.2, -10);
     this.root.add(trenchLight);

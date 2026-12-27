@@ -12,7 +12,9 @@ const geo = {
   hexFrame: new THREE.CylinderGeometry(0.84, 0.84, 0.025, 6),
 };
 
-const sharedGeos = new Set<THREE.BufferGeometry>(Object.values(geo));
+const falconRing = new THREE.TorusGeometry(1, 0.035, 6, 28);
+const falconEngine = new THREE.TorusGeometry(1, 0.08, 6, 24, Math.PI);
+const sharedGeos = new Set<THREE.BufferGeometry>([...Object.values(geo), falconRing, falconEngine]);
 const matCache = new Map<string, THREE.MeshStandardMaterial>();
 
 function mat(color: string, extras: THREE.MeshStandardMaterialParameters = {}): THREE.MeshStandardMaterial {
@@ -154,12 +156,9 @@ function attachSaber(rig: ActorRig, color: string): void {
   weapon.position.set(0.04, -0.2, 0.06);
   weapon.rotation.x = 0.18;
   rig.rightArm.add(weapon);
-  const light = new THREE.PointLight(color, 3.2, 7.2);
-  light.position.set(0, 0.32, 0);
-  weapon.add(light);
   rig.saber = blade;
   rig.saberGlow = glow;
-  rig.saberLight = light;
+  rig.saberLight = null;
   rig.weapon = weapon;
 }
 
@@ -371,9 +370,6 @@ export function createXWing(): THREE.Group {
   engine(0.16, 0.09);
   engine(-0.16, -0.09);
   engine(0.16, -0.09);
-  const light = new THREE.PointLight("#ff4d8d", 2.2, 8);
-  light.position.set(0, 0, 1.25);
-  ship.add(light);
   const plume = (x: number, y: number) => {
     const flame = mesh(
       geo.cone,
@@ -476,38 +472,98 @@ export function createTurret(): THREE.Group {
   barrelR.rotation.x = Math.PI / 2;
   g.add(barrelL, barrelR);
   g.add(mesh(geo.sphere, mat("#39ff7a", { emissive: "#39ff7a", emissiveIntensity: 2.4 }), 0.07, 0.07, 0.07, 0, 0.58, 0.22));
-  const glow = new THREE.PointLight("#39ff7a", 0.7, 4);
-  glow.position.set(0, 0.58, 0.28);
-  g.add(glow);
   return g;
 }
 
 export function createFalcon(): THREE.Group {
   const ship = new THREE.Group();
-  const hull = mat("#c5cedb", { metalness: 0.55, roughness: 0.3 });
-  const light = mat("#eef3fa", { metalness: 0.42, roughness: 0.26 });
-  const dark = mat("#5c6778", { metalness: 0.5, roughness: 0.36 });
-  ship.add(mesh(geo.cyl, dark, 2.32, 0.12, 2.32, 0, 0.16, 0));
-  ship.add(mesh(geo.cyl, hull, 2.2, 0.28, 2.2, 0, 0.3, 0));
-  ship.add(mesh(geo.cyl, light, 1.28, 0.16, 1.28, 0, 0.48, 0));
-  ship.add(mesh(geo.cyl, dark, 0.38, 0.1, 0.38, 0, 0.58, 0));
-  ship.add(mesh(geo.box, hull, 0.48, 0.26, 2.7, -0.68, 0.28, 2.45));
-  ship.add(mesh(geo.box, hull, 0.48, 0.26, 2.7, 0.68, 0.28, 2.45));
-  ship.add(mesh(geo.box, dark, 0.22, 0.1, 2.1, -0.68, 0.44, 2.4));
-  ship.add(mesh(geo.box, dark, 0.22, 0.1, 2.1, 0.68, 0.44, 2.4));
-  ship.add(mesh(geo.box, light, 0.78, 0.14, 0.62, 0, 0.3, 3.7));
-  ship.add(mesh(geo.cyl, dark, 0.55, 0.14, 0.55, 0.85, 0.56, -0.45));
-  ship.add(mesh(geo.cyl, light, 0.18, 0.08, 0.18, 0.85, 0.68, -0.45));
-  const tube = mesh(geo.cyl, hull, 0.18, 1.45, 0.18, 2.05, 0.34, 0.2);
-  tube.rotation.z = Math.PI / 2;
-  ship.add(tube);
-  ship.add(mesh(geo.sphere, mat("#8fd4ff", { emissive: "#3a88b8", emissiveIntensity: 0.95, transparent: true, opacity: 0.86 }), 0.34, 0.26, 0.34, 2.8, 0.4, 0.2));
-  ship.add(mesh(geo.box, mat("#ff4d8d", { emissive: "#ff4d8d", emissiveIntensity: 2.1 }), 1.15, 0.12, 0.2, 0, 0.28, -2.2));
-  ship.add(mesh(geo.box, dark, 0.18, 0.14, 0.18, -1.4, 0.32, -0.75));
-  ship.add(mesh(geo.box, dark, 0.18, 0.14, 0.18, 1.4, 0.32, -0.75));
-  ship.add(mesh(geo.box, dark, 0.16, 0.22, 0.16, -0.7, 0.08, 0.8));
-  ship.add(mesh(geo.box, dark, 0.16, 0.22, 0.16, 0.7, 0.08, 0.8));
-  ship.add(mesh(geo.box, dark, 0.16, 0.22, 0.16, 0, 0.08, -1.1));
+  const hull = mat("#c8ccd0", { metalness: 0.42, roughness: 0.46 });
+  const plate = mat("#adb4bc", { metalness: 0.38, roughness: 0.5 });
+  const slate = mat("#3d444d", { metalness: 0.48, roughness: 0.4 });
+  const crimson = mat("#7c2c2c", { metalness: 0.28, roughness: 0.48 });
+  const canopy = mat("#2a333c", { metalness: 0.35, roughness: 0.32 });
+  const engine = mat("#3be8ff", { emissive: "#3be8ff", emissiveIntensity: 2.4, metalness: 0.1, roughness: 0.28 });
+
+  ship.add(mesh(geo.cyl, slate, 2.28, 0.1, 2.28, 0, 0.12, 0));
+  ship.add(mesh(geo.cyl, hull, 2.16, 0.22, 2.16, 0, 0.26, 0));
+  ship.add(mesh(geo.cyl, plate, 1.42, 0.08, 1.42, 0, 0.4, 0));
+  ship.add(mesh(geo.cyl, hull, 0.72, 0.1, 0.72, 0, 0.48, 0));
+
+  const ring = (radius: number, y: number, material: THREE.Material) => {
+    const torus = new THREE.Mesh(falconRing, material);
+    torus.rotation.x = Math.PI / 2;
+    torus.scale.set(radius, radius, radius);
+    torus.position.y = y;
+    ship.add(torus);
+  };
+  ring(1.95, 0.38, plate);
+  ring(1.48, 0.4, slate);
+  ring(1.02, 0.46, plate);
+
+  ship.add(mesh(geo.box, crimson, 0.72, 0.04, 0.28, -0.85, 0.4, 0.55));
+  ship.add(mesh(geo.box, slate, 0.55, 0.04, 0.34, 0.95, 0.4, -0.35));
+  ship.add(mesh(geo.box, crimson, 0.32, 0.035, 0.7, 0.15, 0.4, 1.15));
+
+  const mandible = (x: number) => {
+    const jaw = mesh(geo.box, hull, 0.5, 0.26, 2.7, x, 0.34, -2.7);
+    jaw.rotation.y = x < 0 ? 0.08 : -0.08;
+    ship.add(jaw);
+    ship.add(mesh(geo.box, plate, 0.32, 0.07, 2.1, x, 0.5, -2.6));
+    ship.add(mesh(geo.box, slate, 0.22, 0.1, 0.95, x, 0.32, -3.85));
+  };
+  mandible(-0.62);
+  mandible(0.62);
+  ship.add(mesh(geo.box, slate, 0.7, 0.08, 0.55, 0, 0.2, -1.35));
+
+  const corridor = mesh(geo.cyl, plate, 0.16, 1.35, 0.16, 1.55, 0.3, -0.85);
+  corridor.rotation.z = Math.PI / 2;
+  corridor.rotation.y = 0.55;
+  ship.add(corridor);
+  const cockpit = mesh(geo.cone, canopy, 0.34, 0.78, 0.34, 2.25, 0.38, -1.45);
+  cockpit.rotation.x = Math.PI / 2;
+  cockpit.rotation.z = -0.55;
+  ship.add(cockpit);
+  ship.add(mesh(geo.box, slate, 0.34, 0.08, 0.08, 2.05, 0.4, -1.28));
+  ship.add(mesh(geo.box, slate, 0.08, 0.08, 0.28, 2.22, 0.4, -1.42));
+
+  ship.add(mesh(geo.cyl, slate, 0.05, 0.28, 0.05, -1.15, 0.58, -1.15));
+  const dish = mesh(geo.cyl, plate, 0.42, 0.05, 0.42, -1.15, 0.76, -1.15);
+  dish.rotation.z = 0.7;
+  dish.rotation.x = -0.35;
+  ship.add(dish);
+  ship.add(mesh(geo.cyl, slate, 0.06, 0.08, 0.06, -1.15, 0.8, -1.15));
+
+  ship.add(mesh(geo.cyl, slate, 0.28, 0.12, 0.28, 0, 0.58, 0.05));
+  ship.add(mesh(geo.box, plate, 0.42, 0.1, 0.22, 0, 0.66, 0.05));
+  for (const x of [-0.12, -0.04, 0.04, 0.12]) {
+    const barrel = mesh(geo.cyl, slate, 0.025, 0.55, 0.025, x, 0.68, -0.28);
+    barrel.rotation.x = Math.PI / 2;
+    ship.add(barrel);
+  }
+
+  const vents: [number, number][] = [
+    [-0.55, 1.15],
+    [0.55, 1.15],
+    [-0.95, 0.72],
+    [0.95, 0.72],
+    [-0.42, 1.55],
+    [0.42, 1.55],
+  ];
+  for (const [x, z] of vents) ship.add(mesh(geo.cyl, slate, 0.24, 0.05, 0.24, x, 0.41, z));
+
+  const engineStrip = new THREE.Mesh(falconEngine, engine);
+  engineStrip.rotation.x = Math.PI / 2;
+  engineStrip.position.set(0, 0.28, 2.02);
+  engineStrip.scale.set(1.85, 0.55, 1);
+  ship.add(engineStrip);
+  ship.add(mesh(geo.box, engine, 2.4, 0.08, 0.12, 0, 0.26, 2.12));
+
+  ship.traverse((obj) => {
+    const m = obj as THREE.Mesh;
+    if (!m.isMesh) return;
+    m.castShadow = false;
+    m.receiveShadow = false;
+  });
   return ship;
 }
 
@@ -515,6 +571,7 @@ export function disposeObject(root: THREE.Object3D): void {
   root.traverse((obj) => {
     const m = obj as THREE.Mesh;
     if (!m.isMesh) return;
+    if (m.userData.shared) return;
     if (m.geometry && !sharedGeos.has(m.geometry)) m.geometry.dispose();
     const mats = Array.isArray(m.material) ? m.material : [m.material];
     for (const material of mats) {

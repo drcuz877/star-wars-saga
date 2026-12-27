@@ -70,6 +70,12 @@ let resultNext = "CONTINUE";
 let resultAction = "next-act";
 let menuOpen = false;
 let lastRelayInput = 0;
+let lastSnapAt = 0;
+let perfOn = false;
+let perfFrames = 0;
+let perfFps = 0;
+let perfMs = 0;
+let perfWindow = performance.now();
 
 const webglOk = hasWebGL();
 const gl = webglOk ? new GLHost(canvas) : null;
@@ -179,7 +185,10 @@ ui.addEventListener("click", (e) => {
     paintUi();
     return;
   }
-  if (action === "hub") show("hub");
+  if (action === "hub") {
+    net.disconnect();
+    show("hub");
+  }
   if (action === "title") {
     net.disconnect();
     show("title");
@@ -213,6 +222,7 @@ ui.addEventListener("click", (e) => {
     paintUi();
   }
   if (action === "start-campaign") {
+    if (net.role !== "solo") net.disconnect();
     campaign = true;
     save = { ...save, lastSquad: [...squad] };
     writeSave(save);
@@ -228,6 +238,7 @@ ui.addEventListener("click", (e) => {
     paintUi();
   }
   if (action === "start-free") {
+    if (net.role !== "solo") net.disconnect();
     campaign = false;
     squad = [freeHero, ...(episodeId === "ep4" ? ROSTER : squadFor(episodeId, freeAct as 1 | 2 | 3)).filter((id) => id !== freeHero)].slice(0, squadCap(episodeId)) as CharacterId[];
     startAct(freeAct as 1 | 2 | 3);
@@ -305,7 +316,7 @@ net.on((msg) => {
     startAct(1);
   }
   if (msg.type === "snap" && net.role === "guest") {
-    if (ground && msg.ground) ground.applySnapshot(msg.ground as Parameters<GroundMission["applySnapshot"]>[0]);
+    if (ground && msg.ground) ground.applySnapshot(msg.ground as Record<string, unknown>);
     if (trench && msg.trench) trench.applySnapshot(msg.trench as Parameters<TrenchRun["applySnapshot"]>[0]);
   }
 });
@@ -453,8 +464,21 @@ function finishAct(won: boolean): void {
 }
 
 function loop(now: number): void {
-  const dt = Math.min(0.033, (now - last) / 1000);
+  const rawMs = now - last;
+  const dt = Math.min(0.1, rawMs / 1000);
   last = now;
+  gl?.noteFrame(rawMs);
+  net.tick(now);
+  if (perfOn) {
+    perfFrames += 1;
+    perfMs = rawMs;
+    if (now - perfWindow >= 500) {
+      perfFps = (perfFrames * 1000) / (now - perfWindow);
+      perfFrames = 0;
+      perfWindow = now;
+      paintPerf();
+    }
+  }
   if (!gl || !menu) {
     requestAnimationFrame(loop);
     return;
@@ -489,6 +513,7 @@ function loop(now: number): void {
         net.send({ type: "input", input: sample });
       }
       ground.localHero = net.localSlot();
+      ground.interpolateGuest(dt);
       ground.followCam(dt);
       if (ground.speederLaunch) startSpeeder();
       else if (ground.falconLaunch) startFalcon();
@@ -505,7 +530,10 @@ function loop(now: number): void {
         if (guest) ground.guestInput = guest;
       }
       ground.update(dt, sample, w, h);
-      if (net.role === "host") net.send({ type: "snap", ground: ground.snapshot() });
+      if (net.role === "host" && now - lastSnapAt >= 55) {
+        lastSnapAt = now;
+        net.sendSnapshot({ type: "snap", ground: ground.snapshot() });
+      }
     }
     groundView.sync(ground, dt);
     gl.render(groundView.scene, groundView.camera);
@@ -528,9 +556,13 @@ function loop(now: number): void {
         lastRelayInput = nowMs;
         net.send({ type: "input", input: sample });
       }
+      trench.interpolateGuest(dt);
     } else {
       trench.update(dt, sample);
-      if (net.role === "host") net.send({ type: "snap", trench: trench.snapshot() });
+      if (net.role === "host" && now - lastSnapAt >= 55) {
+        lastSnapAt = now;
+        net.sendSnapshot({ type: "snap", trench: trench.snapshot() });
+      }
     }
     trenchView.sync(trench, dt);
     gl.render(trenchView.scene, trenchView.camera);
@@ -552,7 +584,21 @@ function loop(now: number): void {
   requestAnimationFrame(loop);
 }
 
+function paintPerf(): void {
+  if (!perfOn || !gl) return;
+  let el = document.querySelector<HTMLElement>("[data-perf]");
+  if (!el) {
+    el = document.createElement("div");
+    el.dataset.perf = "1";
+    el.style.cssText = "position:fixed;left:8px;bottom:8px;z-index:40;padding:6px 8px;background:rgba(0,0,0,0.72);color:#d7ffe8;font:11px/1.35 monospace;pointer-events:none;white-space:pre";
+    document.body.appendChild(el);
+  }
+  const info = gl.renderer.info;
+  el.textContent = `FPS ${perfFps.toFixed(0)}  ${perfMs.toFixed(1)}ms\nDRAW ${info.render.calls}  TRI ${info.render.triangles}\nGEO ${info.memory.geometries}  TEX ${info.memory.textures}\nSNAP ${net.snapHz}Hz  ${net.snapBytes}B  ${net.role}`;
+}
+
 const bootParams = new URLSearchParams(location.search);
+perfOn = bootParams.get("perf") === "1";
 const bootAct = Number(bootParams.get("act") ?? "");
 if (bootParams.get("ep") === "5") episodeId = "ep5";
 if (bootParams.get("ep") === "6") episodeId = "ep6";
@@ -574,7 +620,7 @@ window.addEventListener("keydown", (e) => {
   paintUi();
 });
 
-if (bootParams.get("debug") === "1") {
+if (bootParams.get("debug") === "1" || bootParams.get("perf") === "1") {
   (window as unknown as { __saga: unknown }).__saga = {
     getGround: () => ground,
     getTrench: () => trench,
@@ -585,5 +631,21 @@ if (bootParams.get("debug") === "1") {
     enterStage: (stage: number) => ground?.debugEnterStage(stage) ?? [],
     slash: () => ground?.debugSlash() ?? null,
     armCoreShot: () => trench?.debugArmCoreShot(),
+    getRole: () => net.role,
+    meshStats: () => groundView?.debugMeshStats() ?? null,
+    applyGroundSnap: (snap: Record<string, unknown>) => ground?.applySnapshot(snap),
+    groundSnap: () => ground?.snapshot() ?? null,
+    perf: () => ({
+      fps: perfFps,
+      frameMs: perfMs,
+      calls: gl?.renderer.info.render.calls ?? 0,
+      triangles: gl?.renderer.info.render.triangles ?? 0,
+      geometries: gl?.renderer.info.memory.geometries ?? 0,
+      textures: gl?.renderer.info.memory.textures ?? 0,
+      snapHz: net.snapHz,
+      snapBytes: net.snapBytes,
+      snapCount: net.snapCount,
+      role: net.role,
+    }),
   };
 }

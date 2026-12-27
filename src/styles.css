@@ -170,7 +170,7 @@ button:hover:not(:disabled) { filter: brightness(1.08); }
 }
 .hud, .trench-hud { background: transparent; }
 .portrait, .ability, .chip, .mute-btn {
-  backdrop-filter: blur(8px);
+  background: rgba(8, 12, 22, 0.82);
 }
 .hpbar { margin-top: 4px; height: 7px; border-radius: 99px; background: #1a2030; overflow: hidden; display: flex; gap: 1px; }
 .hpbar span { flex: 1; background: #243044; }

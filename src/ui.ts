@@ -139,7 +139,7 @@ export function renderMp(error: string): string {
     <section class="screen">
       <div class="brand"><p>CO-OP</p><h1>3-PLAYER ROOM</h1></div>
       <p class="help">Host a room and share the code. Up to two friends can join, pick a hero, and play together.</p>
-      <p class="build-badge">v3.3</p>
+      <p class="build-badge">v3.4</p>
       <div class="menu-row">
         <button class="primary" data-action="host">HOST ROOM</button>
       </div>
@@ -332,28 +332,43 @@ export interface EnemyBar {
   boss?: boolean;
 }
 
+const enemyBarCache = new Map<string, { el: HTMLElement; fill: HTMLElement | null; x: number; y: number; pct: number }>();
+
 export function syncEnemyBars(root: HTMLElement, bars: EnemyBar[]): void {
   const layer = root.querySelector<HTMLElement>("[data-hp-layer]");
   if (!layer) return;
   const seen = new Set<string>();
   for (const bar of bars) {
     seen.add(bar.id);
-    let el = layer.querySelector<HTMLElement>(`[data-enemy="${bar.id}"]`);
-    if (!el) {
-      el = document.createElement("div");
+    let cached = enemyBarCache.get(bar.id);
+    if (!cached || !cached.el.isConnected) {
+      const el = document.createElement("div");
       el.className = `enemy-hp${bar.boss ? " boss" : ""}`;
       el.dataset.enemy = bar.id;
       el.innerHTML = `<i></i>`;
       layer.appendChild(el);
+      cached = { el, fill: el.querySelector("i"), x: Number.NaN, y: Number.NaN, pct: Number.NaN };
+      enemyBarCache.set(bar.id, cached);
     }
     const pct = Math.max(0, Math.min(1, bar.maxHp <= 0 ? 0 : bar.hp / bar.maxHp));
-    el.style.transform = `translate(${bar.x}px, ${bar.y}px)`;
-    const fill = el.querySelector("i");
-    if (fill) fill.style.width = `${pct * 100}%`;
+    const x = Math.round(bar.x);
+    const y = Math.round(bar.y);
+    if (cached.x !== x || cached.y !== y) {
+      cached.el.style.transform = `translate(${x}px, ${y}px)`;
+      cached.x = x;
+      cached.y = y;
+    }
+    if (cached.fill && cached.pct !== pct) {
+      cached.fill.style.width = `${pct * 100}%`;
+      cached.pct = pct;
+    }
   }
-  layer.querySelectorAll<HTMLElement>("[data-enemy]").forEach((el) => {
-    if (!seen.has(el.dataset.enemy ?? "")) el.remove();
-  });
+  for (const [id, cached] of enemyBarCache) {
+    if (!seen.has(id)) {
+      cached.el.remove();
+      enemyBarCache.delete(id);
+    }
+  }
 }
 
 export function patchTrenchHud(root: HTMLElement, hud: TrenchHud, muted: boolean): boolean {

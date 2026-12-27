@@ -27,12 +27,16 @@ export interface TrenchHud {
 }
 
 interface Bolt {
+  id: number;
   x: number;
   y: number;
   z: number;
   vz: number;
   team: "rebel" | "empire";
   torpedo?: boolean;
+  tx?: number;
+  ty?: number;
+  tz?: number;
 }
 
 interface Foe {
@@ -44,9 +48,13 @@ interface Foe {
   maxHp: number;
   kind: "tie" | "vader" | "turret" | "snow" | "atat";
   cd: number;
+  tx?: number;
+  ty?: number;
+  tz?: number;
 }
 
 interface Spark {
+  id: number;
   x: number;
   y: number;
   z: number;
@@ -79,6 +87,9 @@ export class TrenchRun {
   bolts: Bolt[] = [];
   foes: Foe[] = [];
   sparks: Spark[] = [];
+  private nextBoltId = 1;
+  private nextFoeId = 1;
+  private nextSparkId = 1;
   wingmen: { x: number; y: number }[] = [];
   difficulty: Difficulty;
   tune: DifficultyTune;
@@ -113,7 +124,7 @@ export class TrenchRun {
     const side = Math.random() < 0.5 ? -1 : 1;
     const hp = Math.round(18 * this.tune.trenchHp);
     this.foes.push({
-      id: `turret-${Math.random().toString(36).slice(2, 8)}`,
+      id: `turret-${this.nextFoeId++}`,
       x: side * 3.4,
       y: rand(-0.4, 1.1),
       z: opening ? rand(78, 168) : rand(96, 176),
@@ -127,7 +138,7 @@ export class TrenchRun {
   private spawnSnow(): void {
     const hp = Math.round(20 * this.tune.trenchHp);
     this.foes.push({
-      id: `snow-${Math.random().toString(36).slice(2, 8)}`,
+      id: `snow-${this.nextFoeId++}`,
       x: rand(-2.2, 2.2),
       y: rand(-1.2, 0.7),
       z: rand(128, 176),
@@ -141,7 +152,7 @@ export class TrenchRun {
   private spawnTie(vader: boolean): void {
     const hp = Math.round((vader ? 80 : 22) * this.tune.trenchHp);
     this.foes.push({
-      id: `${vader ? "vader" : "tie"}-${Math.random().toString(36).slice(2, 8)}`,
+      id: `${vader ? "vader" : "tie"}-${this.nextFoeId++}`,
       x: rand(-2.2, 2.2),
       y: rand(-1.2, 0.7),
       z: rand(128, 176),
@@ -187,7 +198,7 @@ export class TrenchRun {
       return;
     }
     this.torpedoes -= 1;
-    this.bolts.push({ x: this.x, y: this.y, z: 4, vz: 70, team: "rebel", torpedo: true });
+    this.bolts.push({ id: this.nextBoltId++, x: this.x, y: this.y, z: 4, vz: 70, team: "rebel", torpedo: true });
     this.torpCd = 0.6;
     audio.torpedo();
   }
@@ -219,10 +230,10 @@ export class TrenchRun {
     if (input.firing && this.locked && this.torpCd <= 0) {
       this.launchTorpedo();
     } else if (input.firing && this.fireCd <= 0) {
-      this.bolts.push({ x: this.x - 0.42, y: this.y + 0.12, z: 3.4, vz: 96, team: "rebel" });
-      this.bolts.push({ x: this.x + 0.42, y: this.y + 0.12, z: 3.4, vz: 96, team: "rebel" });
-      this.bolts.push({ x: this.x - 0.28, y: this.y - 0.08, z: 3.2, vz: 96, team: "rebel" });
-      this.bolts.push({ x: this.x + 0.28, y: this.y - 0.08, z: 3.2, vz: 96, team: "rebel" });
+      this.bolts.push({ id: this.nextBoltId++, x: this.x - 0.42, y: this.y + 0.12, z: 3.4, vz: 96, team: "rebel" });
+      this.bolts.push({ id: this.nextBoltId++, x: this.x + 0.42, y: this.y + 0.12, z: 3.4, vz: 96, team: "rebel" });
+      this.bolts.push({ id: this.nextBoltId++, x: this.x - 0.28, y: this.y - 0.08, z: 3.2, vz: 96, team: "rebel" });
+      this.bolts.push({ id: this.nextBoltId++, x: this.x + 0.28, y: this.y - 0.08, z: 3.2, vz: 96, team: "rebel" });
       this.fireCd = 0.12;
       audio.blaster();
     }
@@ -238,6 +249,7 @@ export class TrenchRun {
       }
       if (this.graceT <= 0 && f.cd <= 0 && f.z < 110 && f.z > 10) {
         this.bolts.push({
+          id: this.nextBoltId++,
           x: f.x,
           y: f.y,
           z: f.z,
@@ -260,13 +272,13 @@ export class TrenchRun {
           if (Math.abs(b.z - f.z) < 3 && dist(b.x, b.y, f.x, f.y) < (f.kind === "turret" ? 0.7 : 0.85)) {
             f.hp -= b.torpedo ? 40 : 10;
             b.z = 999;
-            this.sparks.push({ x: f.x, y: f.y, z: f.z, life: 0.42, color: "#ffe08a" });
-            this.sparks.push({ x: f.x + 0.2, y: f.y + 0.15, z: f.z, life: 0.28, color: "#ff6b4a" });
+            this.sparks.push({ id: this.nextSparkId++, x: f.x, y: f.y, z: f.z, life: 0.42, color: "#ffe08a" });
+            this.sparks.push({ id: this.nextSparkId++, x: f.x + 0.2, y: f.y + 0.15, z: f.z, life: 0.28, color: "#ff6b4a" });
             if (f.hp <= 0) {
               const gain = f.kind === "vader" ? 1500 : f.kind === "turret" ? 200 : 350;
               this.score += gain;
               this.message = `${f.kind === "turret" ? "TURRET" : f.kind === "vader" ? "VADER" : "TIE"} DESTROYED +${gain}`;
-              this.sparks.push({ x: f.x, y: f.y, z: f.z, life: 0.55, color: "#fff4c4" });
+              this.sparks.push({ id: this.nextSparkId++, x: f.x, y: f.y, z: f.z, life: 0.55, color: "#fff4c4" });
               audio.explosion();
             } else {
               this.message = "HIT";
@@ -343,8 +355,8 @@ export class TrenchRun {
       this.distance = Math.max(0, this.distance - this.speed * dt * 18);
       this.locked = false;
       if (input.firing && this.fireCd <= 0) {
-        this.bolts.push({ x: this.x - 0.28, y: this.y, z: 3.2, vz: 96, team: "rebel" });
-        this.bolts.push({ x: this.x + 0.28, y: this.y, z: 3.2, vz: 96, team: "rebel" });
+        this.bolts.push({ id: this.nextBoltId++, x: this.x - 0.28, y: this.y, z: 3.2, vz: 96, team: "rebel" });
+        this.bolts.push({ id: this.nextBoltId++, x: this.x + 0.28, y: this.y, z: 3.2, vz: 96, team: "rebel" });
         this.fireCd = 0.12;
         audio.blaster();
       }
@@ -356,7 +368,7 @@ export class TrenchRun {
           this.atatHp = Math.max(0, this.atatHp - 10);
           b.z = 999;
           this.message = "AT-AT LEG HIT";
-          this.sparks.push({ x: b.x, y: 0.2, z: legZ, life: 0.35, color: "#ffe08a" });
+          this.sparks.push({ id: this.nextSparkId++, x: b.x, y: 0.2, z: legZ, life: 0.35, color: "#ffe08a" });
         }
       }
       this.bolts = this.bolts.filter((b) => b.z > -2 && b.z < 180);
@@ -432,7 +444,7 @@ export class TrenchRun {
       f.z -= this.speed * dt;
       f.cd -= dt;
       if (this.graceT <= 0 && f.cd <= 0 && f.z < 90 && f.z > 8) {
-        this.bolts.push({ x: f.x, y: f.y, z: f.z, vz: -48, team: "empire" });
+        this.bolts.push({ id: this.nextBoltId++, x: f.x, y: f.y, z: f.z, vz: -48, team: "empire" });
         f.cd = 1.1 * this.tune.trenchFireRate;
       }
     }
@@ -526,27 +538,29 @@ export class TrenchRun {
   }
 
   snapshot(): unknown {
+    const r = (n: number) => Math.round(n * 100) / 100;
     return {
-      x: this.x,
-      y: this.y,
-      vx: this.vx,
-      vy: this.vy,
-      shield: this.shield,
+      x: r(this.x),
+      y: r(this.y),
+      vx: r(this.vx),
+      vy: r(this.vy),
+      shield: Math.round(this.shield),
       torpedoes: this.torpedoes,
       score: this.score,
-      time: this.time,
-      distance: this.distance,
+      time: r(this.time),
+      distance: Math.round(this.distance),
       speed: this.speed,
-      heading: this.heading,
+      heading: r(this.heading),
       locked: this.locked,
       won: this.won,
       lost: this.lost,
       message: this.message,
       failReason: this.failReason,
-      graceT: this.graceT,
-      bolts: this.bolts,
-      foes: this.foes,
-      sparks: this.sparks,
+      graceT: r(this.graceT),
+      mode: this.mode,
+      bolts: this.bolts.map((b) => ({ id: b.id, x: r(b.x), y: r(b.y), z: r(b.z), vz: b.vz, team: b.team, torpedo: b.torpedo ? 1 : 0 })),
+      foes: this.foes.map((f) => ({ id: f.id, x: r(f.x), y: r(f.y), z: r(f.z), hp: Math.round(f.hp), maxHp: f.maxHp, kind: f.kind })),
+      sparks: this.sparks.map((s) => ({ id: s.id, x: r(s.x), y: r(s.y), z: r(s.z), life: r(s.life), color: s.color })),
       wingmen: this.wingmen,
     };
   }
@@ -591,9 +605,33 @@ export class TrenchRun {
     this.message = data.message;
     if (typeof data.failReason === "string") this.failReason = data.failReason;
     if (typeof data.graceT === "number") this.graceT = data.graceT;
-    this.bolts = data.bolts;
-    this.foes = data.foes;
+    const prevBolts = new Map(this.bolts.map((b) => [b.id, b]));
+    const prevFoes = new Map(this.foes.map((f) => [f.id, f]));
+    this.bolts = data.bolts.map((b) => {
+      const prev = prevBolts.get(b.id);
+      return { ...b, torpedo: Boolean(b.torpedo), x: prev?.x ?? b.x, y: prev?.y ?? b.y, z: prev?.z ?? b.z, tx: b.x, ty: b.y, tz: b.z };
+    });
+    this.foes = data.foes.map((f) => {
+      const prev = prevFoes.get(f.id);
+      return { ...f, cd: prev?.cd ?? 0, x: prev?.x ?? f.x, y: prev?.y ?? f.y, z: prev?.z ?? f.z, tx: f.x, ty: f.y, tz: f.z };
+    });
     this.sparks = data.sparks;
     this.wingmen = data.wingmen;
+  }
+
+  interpolateGuest(dt: number): void {
+    const k = Math.min(1, dt * 14);
+    for (const bolt of this.bolts) {
+      if (bolt.tx === undefined || bolt.ty === undefined || bolt.tz === undefined) continue;
+      bolt.x += (bolt.tx - bolt.x) * k;
+      bolt.y += (bolt.ty - bolt.y) * k;
+      bolt.z += (bolt.tz - bolt.z) * k;
+    }
+    for (const foe of this.foes) {
+      if (foe.tx === undefined || foe.ty === undefined || foe.tz === undefined) continue;
+      foe.x += (foe.tx - foe.x) * k;
+      foe.y += (foe.ty - foe.y) * k;
+      foe.z += (foe.tz - foe.z) * k;
+    }
   }
 }

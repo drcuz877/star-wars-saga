@@ -85,6 +85,14 @@ export class NetClient {
   private mqtt: MqttClient | null = null;
   private relayCode = "";
   private relayWait: ((room: RoomSnapshot | null) => void) | null = null;
+  private publishBusy = false;
+  private lastPeerAt = 0;
+  private lastBeatAt = 0;
+  private seen = new Map<string, number>();
+  snapHz = 0;
+  snapBytes = 0;
+  snapCount = 0;
+  private snapWindow: number[] = [];
 
   on(handler: Handler): () => void {
     this.handlers.add(handler);
@@ -322,12 +330,74 @@ export class NetClient {
     return `sws-saga-v4/${this.relayCode}/${kind}`;
   }
 
-  private publishRelay(kind: "in" | "out", msg: Record<string, unknown>): void {
-    if (!this.mqtt?.connected) return;
-    this.mqtt.publish(this.relayTopic(kind), JSON.stringify({ from: this.playerId, msg }), { qos: 0 });
+  private closeMqtt(): void {
+    if (!this.mqtt) return;
+    this.mqtt.removeAllListeners();
+    this.mqtt.end(true);
+    this.mqtt = null;
+  }
+
+  private publishRelay(kind: "in" | "out", msg: Record<string, unknown>): boolean {
+    if (!this.mqtt?.connected) return false;
+    if (msg.type === "snap" && this.publishBusy) return false;
+    const raw = JSON.stringify({ from: this.playerId, msg });
+    if (msg.type === "snap") {
+      this.publishBusy = true;
+      this.snapBytes = raw.length;
+      const now = performance.now();
+      this.snapWindow.push(now);
+      this.snapWindow = this.snapWindow.filter((t) => now - t < 1000);
+      this.snapHz = this.snapWindow.length;
+      this.snapCount += 1;
+    }
+    this.mqtt.publish(this.relayTopic(kind), raw, { qos: 0 }, () => {
+      if (msg.type === "snap") this.publishBusy = false;
+    });
+    return true;
+  }
+
+  tick(now = performance.now()): void {
+    if (this.role === "solo" || this.transport !== "relay") return;
+    if (now - this.lastBeatAt > 2000) {
+      this.lastBeatAt = now;
+      this.publishRelay(this.role === "host" ? "out" : "in", { type: "beat" });
+    }
+    if (this.role === "guest" && this.lastPeerAt > 0 && now - this.lastPeerAt > 8000) {
+      this.disconnect();
+      this.emit({ type: "error", message: "Host disconnected." });
+      return;
+    }
+    if (this.role === "host") {
+      const before = this.peerPlayers.length;
+      this.peerPlayers = this.peerPlayers.filter((p) => p.host || !p.id || now - (this.seen.get(p.id) ?? now) < 8000);
+      if (this.peerPlayers.length !== before) {
+        this.lastError = "A partner disconnected.";
+        if (this.room) this.room = { ...this.room, players: this.peerPlayers };
+        this.emit({ type: "room", room: this.room });
+        const view = this.roomView("host");
+        if (view) this.publishRelay("out", { type: "room", room: view });
+      }
+    }
+  }
+
+  sendSnapshot(msg: Record<string, unknown>): boolean {
+    const before = this.snapCount;
+    if (this.transport === "relay") {
+      const ok = this.publishRelay(this.role === "host" ? "out" : "in", msg);
+      return ok;
+    }
+    this.send(msg);
+    this.snapCount += 1;
+    const now = performance.now();
+    this.snapWindow.push(now);
+    this.snapWindow = this.snapWindow.filter((t) => now - t < 1000);
+    this.snapHz = this.snapWindow.length;
+    this.snapBytes = JSON.stringify(msg).length;
+    return this.snapCount > before;
   }
 
   private async hostRelayRoom(): Promise<boolean> {
+    this.closeMqtt();
     try {
       this.mqtt = await this.connectBroker();
     } catch {
@@ -352,6 +422,7 @@ export class NetClient {
 
   private async joinRelayRoom(code: string): Promise<boolean> {
     const clean = cleanRoomCode(code);
+    this.closeMqtt();
     try {
       this.mqtt = await this.connectBroker();
     } catch {
@@ -395,6 +466,11 @@ export class NetClient {
     const msg = parsed.msg;
     const from = String(parsed.from ?? "");
     if (!msg) return;
+    if (from && from !== this.playerId) {
+      this.lastPeerAt = performance.now();
+      this.seen.set(from, this.lastPeerAt);
+    }
+    if (msg.type === "beat") return;
     if (this.role === "host") {
       if (msg.type === "join") {
         if (this.peerPlayers.length >= MAX_COOP_PLAYERS && !this.peerPlayers.some((p) => p.id === from)) {
@@ -648,8 +724,9 @@ export class NetClient {
     this.hostConn = null;
     for (const conn of this.guestConns.values()) conn.close();
     this.guestConns.clear();
-    this.mqtt?.end(true);
-    this.mqtt = null;
+    this.closeMqtt();
+    this.publishBusy = false;
+    this.lastPeerAt = 0;
     this.relayCode = "";
     this.peer?.destroy();
     this.peer = null;
